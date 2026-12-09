@@ -38,3 +38,10 @@ export function mixCover(covers: readonly Cover[]): number {
 export function mixCovered(covers: readonly Cover[]): boolean {
   return mixCover(covers) >= MIN_MIX_COVER
 }
+
+/** A row's cover with its clip's crop counted: `share` is the share of the loop the clip fills
+ * (discoverRowClip's clipLoopShare). undefined, a row with no crop: the cover exactly as it came,
+ * unknown included. */
+export function scaledCover(cover: Cover, share: number | undefined): Cover {
+  return share === undefined ? cover : coverOf(cover) * Math.min(1, Math.max(0, share))
+}

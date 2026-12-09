@@ -192,3 +192,46 @@ export function clipEngineFields(
     ...(out < c.anchorBars && { muteRegion: { startBar: out, endBar: c.anchorBars } })
   }
 }
+
+/** A clip read from a saved file (a pad): the three numbers, or undefined for anything else. */
+export function parseClip(value: unknown): DiscoverRowClip | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const { anchorBars, inBars, outBars } = value as Record<string, unknown>
+  const ok = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n)
+  if (!ok(anchorBars) || !ok(inBars) || !(outBars === null || ok(outBars))) return undefined
+  return { anchorBars, inBars, outBars }
+}
+
+/** The share of the loop a CROPPED clip fills, for the silence guard (radioCover's scaledCover),
+ * or undefined when nothing is cropped: an untouched or merely slipped row fills what it did. */
+export function clipLoopShare(
+  clip: DiscoverRowClip | undefined,
+  loopBars: number
+): number | undefined {
+  // any stem length: the edges do not depend on it
+  const c = clampClip(clip, { stemBars: 1, loopBars })
+  if (c === undefined || (c.inBars === 0 && c.outBars === null)) return undefined
+  return ((c.outBars ?? loopBars) - c.inBars) / loopBars
+}
+
+/** How a clipped row leaves Discover for a project or the library (keep, add to shelf, add to
+ * timeline). The slip goes into the audio: a copy of the stem rotated by `phaseDeltaBars` (on
+ * top of whatever rotation the stem already has; the re-one path's sense, where a copy at
+ * `bars` plays its original's `x + bars` at `x`), which then sits with its bar 0 on the loop's
+ * start. What is left is the `window` it is heard in, in loop bars: Arrange's left crop and
+ * played length. null: the whole loop. */
+export function clipCarry(
+  clip: DiscoverRowClip | undefined,
+  frame: ClipFrame
+): { phaseDeltaBars: number; window: { inBars: number; outBars: number } | null } {
+  const c = clampClip(clip, frame)
+  if (c === undefined) return { phaseDeltaBars: 0, window: null }
+  return {
+    // (0 - 0, not -0, for a clip that is only cropped)
+    phaseDeltaBars: 0 - c.anchorBars,
+    window:
+      c.inBars === 0 && c.outBars === null
+        ? null
+        : { inBars: c.inBars, outBars: c.outBars ?? frame.loopBars }
+  }
+}

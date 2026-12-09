@@ -4,6 +4,7 @@ import {
   rankCandidates,
   pickReroll,
   BALANCE_WEIGHT,
+  COVER_WEIGHT,
   KEY_WEIGHT,
   DEFAULT_DISCOVER_CHAOS
 } from './discoverRanking'
@@ -621,6 +622,17 @@ describe('cover: no long silence', () => {
   it('alone in the mix, the mostly silent candidates are left out', () => {
     const r = rankCandidates(mixed, { targetBpm: 128, cover: { others: [] } })
     expect(ids(r)).toEqual(['c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7'])
+  })
+  it('for a cropped row (ownShare) each candidate counts at that share of its cover', () => {
+    // alone, 0.9 covers enough; cropped to half the loop it does not, so too few are left and
+    // the whole pool stays, leaning to the fuller
+    const r = rankCandidates(mixed, { targetBpm: 128, cover: { others: [], ownShare: 0.5 } })
+    expect(ids(r)).toEqual(ids(rankCandidates(mixed, { targetBpm: 128 })))
+    expect(r[0].score - r[r.length - 1].score).toBeCloseTo(COVER_WEIGHT * (0.45 - 0.05), 9)
+    // a share of 1 is no crop
+    expect(rankCandidates(mixed, { targetBpm: 128, cover: { others: [], ownShare: 1 } })).toEqual(
+      rankCandidates(mixed, { targetBpm: 128, cover: { others: [] } })
+    )
   })
   it('beside rows that fill the time, every candidate stays and scores as without it', () => {
     expect(rankCandidates(mixed, { targetBpm: 128, cover: { others: [0.6, 0.6] } })).toEqual(

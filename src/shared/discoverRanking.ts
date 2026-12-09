@@ -10,7 +10,7 @@ import { radioClashBedScore, radioClashTraitScore, type RankClash } from './radi
 import { DIG_WEIGHT, radioDigCloseness, type RankDig } from './radioDig'
 import { hasKey, keyFit, type RiffKey } from './keyFit'
 import { intensityTerms, type RankIntensity } from './radioIntensity'
-import { coverOf, mixCovered, type Cover } from './radioCover'
+import { coverOf, mixCovered, scaledCover, type Cover } from './radioCover'
 
 // A fitting key outweighs a favourite (1.5): a strong lean, not a rule (spec 2026-11-21, 1). At
 // the default matching a fitting stem is drawn about three times as often as a clashing one of
@@ -47,6 +47,9 @@ export const COVER_WEIGHT = 2
  * among them. */
 export interface RankCover {
   others: readonly Cover[]
+  /** The row being picked for has a cropped clip that fills this share of the loop
+   * (clipLoopShare): each candidate counts at that share of its cover. Absent: no crop. */
+  ownShare?: number
 }
 
 export interface RankedCandidate {
@@ -217,9 +220,10 @@ export function rankCandidates(
     balance && !balance.exempt
       ? Math.max(-Infinity, ...balance.others.filter(Number.isFinite))
       : NaN
+  const ownCover = (c: DiscoverCandidate): Cover => scaledCover(c.cover, cover?.ownShare)
   const fills =
     cover && candidates.some((c) => Number.isFinite(c.cover))
-      ? candidates.map((c) => mixCovered([...cover.others, c.cover]))
+      ? candidates.map((c) => mixCovered([...cover.others, ownCover(c)]))
       : null
   const coverBars =
     fills !== null && fills.filter(Boolean).length >= Math.min(COVER_POOL_MIN, candidates.length)
@@ -260,7 +264,7 @@ export function rankCandidates(
         score += BALANCE_WEIGHT * (1 - Math.abs(candidate.presence! - (1 - strongest)))
       }
       if (leaned) score += leaned[i]
-      if (fills !== null && !coverBars) score += COVER_WEIGHT * coverOf(candidate.cover)
+      if (fills !== null && !coverBars) score += COVER_WEIGHT * coverOf(ownCover(candidate))
       return { candidate, score }
     })
     .filter((_, i) => !coverBars || fills[i])

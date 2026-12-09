@@ -153,5 +153,19 @@ describe('rankCoverFor', () => {
       { id: 'e', kinds: ['back' as const], candidate: { cover: 0.2 } }
     ]
     expect(rankCoverFor(rows, 'e')).toEqual({ others: [0.9, null, null] })
+    // rows with no cropped clip: exactly the same, with no ownShare key
+    expect(rankCoverFor(rows, 'e', () => undefined)).toEqual({ others: [0.9, null, null] })
+    expect('ownShare' in rankCoverFor(rows, 'e', () => undefined)).toBe(false)
+  })
+
+  it('a cropped row counts at its share of the loop, and so will the pick for a cropped row', () => {
+    const rows = [
+      { id: 'a', kinds: ['drums' as const], candidate: { cover: 0.8 } },
+      { id: 'b', kinds: ['bass' as const], candidate: { cover: 0.6 } },
+      { id: 'e', kinds: ['back' as const], candidate: { cover: 0.2 } }
+    ]
+    const share = (id: string): number | undefined => ({ a: 0.5, e: 0.25 })[id]
+    expect(rankCoverFor(rows, 'e', share)).toEqual({ others: [0.4, 0.6], ownShare: 0.25 })
+    expect(rankCoverFor(rows, 'b', share)).toEqual({ others: [0.4, 0.05] })
   })
 })

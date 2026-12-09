@@ -1,6 +1,13 @@
 // src/shared/radioCover.test.ts
 import { describe, expect, it } from 'vitest'
-import { MIN_MIX_COVER, UNKNOWN_COVER, coverOf, mixCover, mixCovered } from './radioCover'
+import {
+  MIN_MIX_COVER,
+  UNKNOWN_COVER,
+  coverOf,
+  mixCover,
+  mixCovered,
+  scaledCover
+} from './radioCover'
 
 describe('mixCover', () => {
   it('an empty mix covers nothing', () => {
@@ -31,5 +38,21 @@ describe('mixCovered', () => {
   it('never fires on what it does not know: an unmeasured stem alone passes', () => {
     expect(mixCovered([null])).toBe(true)
     expect(mixCovered([0, undefined])).toBe(true)
+  })
+})
+
+describe('scaledCover', () => {
+  it('with no share the cover is exactly what it was, unknown included', () => {
+    expect(scaledCover(0.4, undefined)).toBe(0.4)
+    expect(scaledCover(null, undefined)).toBeNull()
+    expect(scaledCover(undefined, undefined)).toBeUndefined()
+  })
+
+  it('a cropped row fills its share of its cover', () => {
+    expect(scaledCover(0.8, 0.5)).toBe(0.4)
+    // an unmeasured stem is cropped too
+    expect(scaledCover(null, 0.5)).toBe(UNKNOWN_COVER * 0.5)
+    expect(scaledCover(0.8, 7)).toBe(0.8)
+    expect(scaledCover(0.8, -1)).toBe(0)
   })
 })

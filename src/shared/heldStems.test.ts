@@ -5,6 +5,7 @@ import {
   HELD_SLOT_COUNT,
   heldSlotForCode,
   heldSlotLabel,
+  heldStemClip,
   heldStemFromRow,
   heldStemKinds,
   normalizeHeldStems,
@@ -157,5 +158,34 @@ describe('heldStems: the stored shape', () => {
       kindSources: {},
       riffCreationTime: null
     })
+  })
+})
+
+describe("a held stem keeps its row's clip", () => {
+  const clip = { anchorBars: 1, inBars: 0.5, outBars: null }
+
+  it('saved with the clip, read back with it', () => {
+    const held = heldStemFromRow(candidate('s1'), ['bass'], clip)
+    expect(heldStemClip(held)).toEqual(clip)
+    expect(heldStemClip(normalizeHeldStems([held])[0]!)).toEqual(clip)
+  })
+
+  it('a row with no clip saves none, and drops one the stem carried from an earlier pad', () => {
+    expect(heldStemClip(heldStemFromRow(candidate('s1'), ['bass']))).toBeUndefined()
+    const again = heldStemFromRow(heldStemFromRow(candidate('s1'), ['bass'], clip), ['bass'])
+    expect(heldStemClip(again)).toBeUndefined()
+    expect('heldClip' in again).toBe(false)
+  })
+
+  it('an old saved pad (no clip) and a damaged clip read as no clip, the stem kept', () => {
+    const old = normalizeHeldStems([candidate('s1')])
+    expect(old[0]?.stemCID).toBe('s1')
+    expect(heldStemClip(old[0]!)).toBeUndefined()
+    expect('heldClip' in old[0]!).toBe(false)
+    for (const bad of ['x', 3, null, [], { anchorBars: 'a' }, { anchorBars: 1, inBars: 0 }]) {
+      const out = normalizeHeldStems([{ ...candidate('s2'), heldClip: bad }])
+      expect(out[0]?.stemCID).toBe('s2')
+      expect(heldStemClip(out[0]!)).toBeUndefined()
+    }
   })
 })

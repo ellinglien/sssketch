@@ -4,6 +4,7 @@
 import type { RankBalance, RankCover, RankKey } from './discoverRanking'
 import type { DiscoverSlotKind } from './discoverSlotKind'
 import { hasKey } from './keyFit'
+import { scaledCover, type Cover } from './radioCover'
 import { resolveKeyName } from './riffLibraryTypes'
 
 /** The part of a Discover row the key and the balance need (DiscoverPanel's DiscoverSlot fits it
@@ -60,13 +61,20 @@ export function rankBalanceFor(
  * sound with the pick. */
 export function rankCoverFor(
   rows: readonly Pick<KeyRow, 'id' | 'candidate'>[],
-  slotId: string
+  slotId: string,
+  /** The share of the loop a row's cropped clip fills (clipLoopShare), undefined for a row with
+   * no crop. The clip is the row's, so it counts for whatever stem the row will hold, the pick
+   * for `slotId` included (`ownShare`). Absent: every row as it always was. */
+  shareOf?: (rowId: string) => number | undefined
 ): RankCover {
-  const others: (number | null)[] = []
+  const others: Cover[] = []
   for (const r of rows) {
-    if (r.id !== slotId && r.candidate !== null) others.push(r.candidate.cover ?? null)
+    if (r.id !== slotId && r.candidate !== null) {
+      others.push(scaledCover(r.candidate.cover ?? null, shareOf?.(r.id)))
+    }
   }
-  return { others }
+  const ownShare = shareOf?.(slotId)
+  return ownShare === undefined ? { others } : { others, ownShare }
 }
 
 /** What is about to change in the mix, for rowsForFit. */

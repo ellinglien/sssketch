@@ -33,6 +33,9 @@ export interface DiscoverCandidate {
   /** The slot's own normalized kind set this candidate was drawn for
    * (normalizeSlotKinds) -- combination slots, 2026-09-21. */
   slotKinds: DiscoverSlotKind[]
+  /** Only on a stem held on a pad (@shared/heldStems): the clip of the row it was saved from,
+   * as saved (read it through heldStemClip). Never set on a rolled candidate or a row's. */
+  heldClip?: unknown
   drumSubRole: DrumSubRole | null
   /** The OWNING RIFF's own BPM (Riffs.BPMrnd) -- the compatibility signal
    * this plan's own ranking (Task 3) actually scores against, since a

@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest'
 import {
   MIN_CLIP_BARS,
   clampClip,
+  clipCarry,
   clipEngineFields,
   clipGrabAt,
+  clipLoopShare,
+  parseClip,
   dragClip,
   moveOrSlipClip,
   cropClipIn,
@@ -414,5 +417,91 @@ describe('dragClip', () => {
     const before = dragClip({ anchorBars: 3.5, inBars: 2, outBars: 3 }, move, 2, 0, frame)
     expect(clipEngineFields(before, frame)?.muteRegion).toEqual({ startBar: 1, endBar: 1.5 })
     expectEngineMatches(before, frame)
+  })
+})
+
+describe('parseClip', () => {
+  it('reads a saved clip, and nothing from anything else', () => {
+    expect(parseClip({ anchorBars: 1, inBars: 0, outBars: null })).toEqual({
+      anchorBars: 1,
+      inBars: 0,
+      outBars: null
+    })
+    expect(parseClip({ anchorBars: 1, inBars: 0.5, outBars: 3, extra: 'x' })).toEqual({
+      anchorBars: 1,
+      inBars: 0.5,
+      outBars: 3
+    })
+    for (const bad of [
+      undefined,
+      null,
+      'clip',
+      7,
+      [],
+      {},
+      { anchorBars: 1, inBars: 0 },
+      { anchorBars: '1', inBars: 0, outBars: null },
+      { anchorBars: Number.NaN, inBars: 0, outBars: null },
+      { anchorBars: 1, inBars: Number.POSITIVE_INFINITY, outBars: null },
+      { anchorBars: 1, inBars: 0, outBars: 'end' }
+    ]) {
+      expect(parseClip(bad)).toBeUndefined()
+    }
+  })
+})
+
+describe('clipLoopShare', () => {
+  it('the share of the loop a cropped clip fills', () => {
+    expect(clipLoopShare({ anchorBars: 0, inBars: 2, outBars: 6 }, 8)).toBe(0.5)
+    expect(clipLoopShare({ anchorBars: 3, inBars: 6, outBars: null }, 8)).toBe(0.25)
+    // clamped to the loop it is in now
+    expect(clipLoopShare({ anchorBars: 0, inBars: 2, outBars: 12 }, 8)).toBe(0.75)
+  })
+
+  it('no crop is no share to scale by: untouched, or only slipped', () => {
+    expect(clipLoopShare(undefined, 8)).toBeUndefined()
+    expect(clipLoopShare({ anchorBars: 3, inBars: 0, outBars: null }, 8)).toBeUndefined()
+    expect(clipLoopShare({ anchorBars: 0, inBars: 0, outBars: 8 }, 8)).toBeUndefined()
+    expect(clipLoopShare({ anchorBars: 0, inBars: 2, outBars: 6 }, 0)).toBeUndefined()
+  })
+})
+
+describe('clipCarry: how a row leaves Discover', () => {
+  it('untouched: nothing to do', () => {
+    expect(clipCarry(undefined, frame)).toEqual({ phaseDeltaBars: 0, window: null })
+  })
+
+  it('a slip is a rotation of the stem, against the anchor, and no window', () => {
+    expect(clipCarry({ anchorBars: 1, inBars: 0, outBars: null }, frame)).toEqual({
+      phaseDeltaBars: -1,
+      window: null
+    })
+  })
+
+  it('a crop is the rotation and the window left over, the loop end as a number', () => {
+    expect(clipCarry({ anchorBars: 0, inBars: 2, outBars: 6 }, frame)).toEqual({
+      phaseDeltaBars: 0,
+      window: { inBars: 2, outBars: 6 }
+    })
+    expect(clipCarry({ anchorBars: 3, inBars: 1, outBars: null }, frame)).toEqual({
+      phaseDeltaBars: -3,
+      window: { inBars: 1, outBars: 8 }
+    })
+  })
+
+  it('the rotated stem in its window is what the clip plays', () => {
+    const clip: DiscoverRowClip = { anchorBars: 3, inBars: 0, outBars: 2 } // the mute-region case
+    const carry = clipCarry(clip, frame)
+    for (let x = 0; x < frame.loopBars; x += 0.25) {
+      const want = wantedAt(clip, x, frame)
+      // a copy rotated by phaseDeltaBars plays original(x + phaseDeltaBars) at x, tiled from 0
+      const inWindow =
+        carry.window === null || (x >= carry.window.inBars && x < carry.window.outBars)
+      const got = inWindow
+        ? (((x + carry.phaseDeltaBars) % frame.stemBars) + frame.stemBars) % frame.stemBars
+        : null
+      if (want === null) expect(got).toBeNull()
+      else expect(got).toBeCloseTo(want, 9)
+    }
   })
 })

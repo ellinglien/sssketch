@@ -4,6 +4,7 @@
 // (DiscoverSettings.heldStems), not the project.
 import type { DiscoverCandidate } from './discoverCandidate'
 import { normalizeSlotKinds, parseSlotKind, type DiscoverSlotKind } from './discoverSlotKind'
+import { parseClip, type DiscoverRowClip } from './discoverRowClip'
 
 export const HELD_SLOT_COUNT = 9
 
@@ -32,10 +33,29 @@ function cleanKinds(raw: unknown): DiscoverSlotKind[] {
  * their own), kept in the candidate's own `slotKinds`. */
 export function heldStemFromRow(
   candidate: DiscoverCandidate,
-  rowKinds: readonly DiscoverSlotKind[]
+  rowKinds: readonly DiscoverSlotKind[],
+  /** The row's clip (@shared/discoverRowClip): held with the stem, in `heldClip`. Absent: the
+   * stem is held with none, whatever an earlier pad gave it. */
+  rowClip?: DiscoverRowClip
 ): DiscoverCandidate {
   const kinds = cleanKinds(rowKinds)
-  return kinds.length > 0 ? { ...candidate, slotKinds: kinds } : candidate
+  return {
+    ...heldStemCandidate(candidate),
+    ...(kinds.length > 0 && { slotKinds: kinds }),
+    ...(rowClip !== undefined && { heldClip: rowClip })
+  }
+}
+
+/** The clip a held stem was saved with, for the row it adds, or undefined. */
+export function heldStemClip(stem: DiscoverCandidate): DiscoverRowClip | undefined {
+  return parseClip(stem.heldClip)
+}
+
+/** A held stem as the candidate its row holds: without the pad's clip, which is the row's. */
+export function heldStemCandidate(stem: DiscoverCandidate): DiscoverCandidate {
+  const bare = { ...stem }
+  delete bare.heldClip
+  return bare
 }
 
 /** The kinds of the row a held stem adds: those it was saved with. A stem saved with none (a
@@ -75,8 +95,10 @@ function normalizeHeldStem(value: unknown): DiscoverCandidate | null {
   if (typeof stemCID !== 'string' || stemCID === '') return null
   if (typeof jamCID !== 'string' || typeof riffCID !== 'string') return null
   if (typeof riffBpm !== 'number' || !Number.isFinite(riffBpm) || riffBpm <= 0) return null
+  const heldClip = parseClip(value.heldClip)
   return {
-    ...(value as unknown as DiscoverCandidate),
+    ...heldStemCandidate(value as unknown as DiscoverCandidate),
+    ...(heldClip !== undefined && { heldClip }),
     presetName: typeof value.presetName === 'string' ? value.presetName : '',
     creatorUserName: typeof value.creatorUserName === 'string' ? value.creatorUserName : '',
     slotKinds: cleanKinds(value.slotKinds),
