@@ -58,7 +58,7 @@ One pure module, `src/shared/discoverRowClip.ts`. A row carries an optional `cli
 - **Landing:** an edit is a manual change. While radio plays it lands on the next bar line
   (`radioManualBarLanding`), at once with Cmd or with radio off. During a drag the waveform
   shows the edit; the sound follows on landing.
-- **Snap:** to the beat; a modifier frees it. Arrow keys over a row nudge the clip one snap step.
+- **Snap:** to the beat; with alt held, to the half beat (Cmd is taken: it is "at once"). Arrow keys over a row nudge the clip one snap step.
 - **Undo:** one step per drag, through Discover's undo.
 - **Radio's own moves** (hooks, rests, breakdowns, the density arc) treat the row as before. The
   silence guard counts a cropped row at its stem's cover scaled by the share of the loop the

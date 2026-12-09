@@ -689,7 +689,7 @@ export function DiscoverSlotRow({
   // outlined, its clip's edges show as handles, and a guide line follows the pointer, snapped
   // (percent of the waveform's width), at once, before the pointer moves.
   const [clipGuidePct, setClipGuidePct] = useState<number | null>(null)
-  const clipHoverRef = useRef<{ x: number; el: HTMLButtonElement } | null>(null)
+  const clipHoverRef = useRef<{ x: number; el: HTMLButtonElement; fine: boolean } | null>(null)
   const [clipHovered, setClipHovered] = useState(false)
   const [clipMode, setClipMode] = useState(false)
   const [clipNearEdge, setClipNearEdge] = useState(false)
@@ -901,7 +901,8 @@ export function DiscoverSlotRow({
    * as it is (`rawBars`), with how many bars a pixel is. */
   function clipPointAt(
     x: number,
-    el: HTMLButtonElement
+    el: HTMLButtonElement,
+    fine = false
   ): { bars: number; pct: number; rawBars: number; barsPerPx: number } | null {
     if (!resolvedStem) return null
     const rect = el.getBoundingClientRect()
@@ -911,7 +912,8 @@ export function DiscoverSlotRow({
       loopBars: maxBarLength
     })
     const rawBars = ((x - rect.left) / rect.width) * windowBars
-    const bars = snapToBeat(rawBars)
+    // alt halves the snap: the half beat
+    const bars = fine ? snapToBeat(rawBars * 2) / 2 : snapToBeat(rawBars)
     return { bars, pct: (bars / windowBars) * 100, rawBars, barsPerPx: windowBars / rect.width }
   }
 
@@ -919,7 +921,7 @@ export function DiscoverSlotRow({
    * the pointer last was. */
   function setClipModeFor(shift: boolean): void {
     const hover = clipHoverRef.current
-    const at = shift && hover ? clipPointAt(hover.x, hover.el) : null
+    const at = shift && hover ? clipPointAt(hover.x, hover.el, hover.fine) : null
     setClipMode(at !== null)
     setClipGuidePct(at?.pct ?? null)
     setClipNearEdge(
@@ -936,6 +938,10 @@ export function DiscoverSlotRow({
     if (!clipHovered) return
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Shift') setClipModeRef.current(e.type === 'keydown')
+      else if (e.key === 'Alt' && clipHoverRef.current) {
+        clipHoverRef.current.fine = e.type === 'keydown'
+        setClipModeRef.current(e.shiftKey)
+      }
     }
     window.addEventListener('keydown', onKey)
     window.addEventListener('keyup', onKey)
@@ -962,7 +968,7 @@ export function DiscoverSlotRow({
       onClipEdit?.(undefined, immediate)
       return
     }
-    const at = clipPointAt(e.clientX, e.currentTarget)
+    const at = clipPointAt(e.clientX, e.currentTarget, e.altKey)
     if (!at) return
     // the window shows the loop several times over: the click is wrapped into one lap
     const to = slipClip(clipBase, -(at.bars % maxBarLength), clipFrame)
@@ -985,7 +991,7 @@ export function DiscoverSlotRow({
   function startClipDrag(e: React.MouseEvent<HTMLButtonElement>): void {
     e.preventDefault() // no text selection from the shift-click
     const el = e.currentTarget
-    const from = clipPointAt(e.clientX, el)
+    const from = clipPointAt(e.clientX, el, e.altKey)
     if (!from || !clipFrame) return
     const frame = clipFrame
     const base = clipBase
@@ -996,7 +1002,7 @@ export function DiscoverSlotRow({
     let to = base
     const onMove = (ev: MouseEvent): void => {
       if (cancelled || (!moved && Math.abs(ev.clientX - startX) < CLIP_DRAG_PX)) return
-      const at = clipPointAt(ev.clientX, el)
+      const at = clipPointAt(ev.clientX, el, ev.altKey)
       if (!at) return
       if (!moved) dropClipClick() // a click still waiting is under this drag: `base` has it
       moved = true
@@ -1027,7 +1033,7 @@ export function DiscoverSlotRow({
   }
 
   function handleClipHover(e: React.MouseEvent<HTMLButtonElement>): void {
-    clipHoverRef.current = { x: e.clientX, el: e.currentTarget }
+    clipHoverRef.current = { x: e.clientX, el: e.currentTarget, fine: e.altKey }
     if (!clipHovered) setClipHovered(true)
     if (e.shiftKey || clipMode) setClipModeFor(e.shiftKey)
   }
