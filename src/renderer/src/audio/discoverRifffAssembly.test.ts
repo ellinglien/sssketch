@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  assembleDiscoverAdd,
   assembleDiscoverRifff,
   discoverKeepMembers,
   discoverRowDisabledOnAdd,
@@ -307,5 +308,65 @@ describe('discoverKeepMembers (keep: what you hear is what you get)', () => {
     expect(discoverKeepMembers(assembly)).toEqual([
       { path: '/x.wav', gain: 0.4, name: 'x', author: 'wren', barLength: 2, durationSec: 4 }
     ])
+  })
+})
+
+describe('assembleDiscoverAdd: rows with clips leave as they were heard', () => {
+  const a = { stem: fixtureStem({ path: '/a.wav', barLength: 8 }), gain: 0.5 }
+  const b = { stem: fixtureStem({ path: '/b.wav', barLength: 4 }), gain: 0.7, disabled: true }
+  const c = { stem: fixtureStem({ path: '/c.wav', barLength: 2 }), gain: 0.9 }
+
+  it('with no window on any row it is one rifff, exactly assembleDiscoverRifff', () => {
+    const add = assembleDiscoverAdd('discover: x', [a, b, c], 120)
+    const one = assembleDiscoverRifff('discover: x', [a, b, c], 120)
+    expect(add?.rifffs).toHaveLength(1)
+    const sameIds = (r: unknown): string =>
+      JSON.stringify(r).split(add!.rifffs[0].groupId).join(one!.rifff.groupId)
+    expect(sameIds(add!.rifffs[0])).toBe(JSON.stringify(one!.rifff))
+    expect(sameIds(add!.vol)).toBe(JSON.stringify(one!.vol))
+    expect(sameIds(add!.mute)).toBe(JSON.stringify(one!.mute))
+    expect(add!.leftCrop).toEqual({})
+    expect(add!.playedBars).toEqual({})
+    expect(assembleDiscoverAdd('discover: x', [], 120)).toBeNull()
+  })
+
+  it('rows with a window become rifffs of their own, one per window, each the loop long', () => {
+    const w = { inBars: 2, outBars: 6 }
+    const add = assembleDiscoverAdd(
+      'discover: x',
+      [c, { ...a, window: w }, { ...b, window: { inBars: 2, outBars: 6 } }, { ...c, window: null }],
+      120
+    )!
+    expect(add.rifffs.map((r) => r.stems.map((s) => s.path))).toEqual([
+      ['/c.wav', '/c.wav'],
+      ['/a.wav', '/b.wav']
+    ])
+    const [whole, cropped] = add.rifffs
+    // the loop is the longest stem's, whichever rifff it went to
+    expect(add.rifffs.map((r) => r.barLength)).toEqual([8, 8])
+    expect(add.leftCrop).toEqual({ [cropped.groupId]: 2 })
+    expect(add.playedBars).toEqual({ [cropped.groupId]: 6 })
+    expect(add.vol).toEqual({
+      [stemKey(whole.groupId, 1)]: 0.9,
+      [stemKey(whole.groupId, 2)]: 0.9,
+      [stemKey(cropped.groupId, 1)]: 0.5,
+      [stemKey(cropped.groupId, 2)]: 0.7
+    })
+    expect(add.mute).toEqual({ [stemKey(cropped.groupId, 2)]: true })
+  })
+
+  it('different windows are different rifffs, and every row may be cropped', () => {
+    const add = assembleDiscoverAdd(
+      'discover: x',
+      [
+        { ...a, window: { inBars: 0, outBars: 4 } },
+        { ...c, window: { inBars: 4, outBars: 8 } }
+      ],
+      120
+    )!
+    expect(add.rifffs).toHaveLength(2)
+    expect(add.rifffs.map((r) => r.barLength)).toEqual([8, 8])
+    expect(Object.values(add.leftCrop).sort()).toEqual([0, 4])
+    expect(Object.values(add.playedBars).sort()).toEqual([4, 8])
   })
 })

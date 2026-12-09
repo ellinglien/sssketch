@@ -168,6 +168,22 @@ function writeFilterResonance(
 // otherwise-empty timeline adopts its own bpm as the project tempo, rather
 // than leaving it at the app's arbitrary default — repositioning that same
 // clip, or placing a second one alongside it, doesn't retrigger this.
+/** The left crop and played length rifffs arrive with (ADD_TO_SHELF, PLACE_LOOP_ON_TIMELINE),
+ * merged into the state's. Nothing at all when the action carries none. */
+function arrivingCrops(
+  state: AppState,
+  action: { leftCrop?: Record<string, number>; playedBars?: Record<string, number> }
+): Partial<Pick<AppState, 'leftCrop' | 'playedBars'>> {
+  return {
+    ...(action.leftCrop && Object.keys(action.leftCrop).length > 0
+      ? { leftCrop: { ...state.leftCrop, ...action.leftCrop } }
+      : {}),
+    ...(action.playedBars && Object.keys(action.playedBars).length > 0
+      ? { playedBars: { ...state.playedBars, ...action.playedBars } }
+      : {})
+  }
+}
+
 function placeOnTimeline(state: AppState, groupId: string, startBar: number): AppState {
   const rifff = state.rifffs[groupId]
   const isFirstPlacement =
@@ -655,6 +671,12 @@ export type Action =
       /** Stems that arrive Disabled (state.mute), keyed by stemKey: Discover's rows that weren't
        * heard when it was added (discoverRowDisabledOnAdd). Merged in; omitted by every import. */
       mute?: Record<string, boolean>
+      /** More rifffs added in the same step, each as `rifff` is: Discover's rows with a cropped
+       * clip, which leave as rifffs of their own (assembleDiscoverAdd). */
+      more?: Rifff[]
+      /** Their left crop and played length, by groupId (state.leftCrop, state.playedBars). */
+      leftCrop?: Record<string, number>
+      playedBars?: Record<string, number>
     }
   | { type: 'PLACE_ON_TIMELINE'; groupId: string; startBar: number }
   | { type: 'MOVE_TO_CHANNEL'; groupId: string; startBar: number; channelId: string }
@@ -676,6 +698,9 @@ export type Action =
       vol?: Record<string, number>
       /** Stems that arrive Disabled (state.mute), as ADD_TO_SHELF's own `mute`. */
       mute?: Record<string, boolean>
+      /** A rifff's left crop and played length, by groupId, as ADD_TO_SHELF's own. */
+      leftCrop?: Record<string, number>
+      playedBars?: Record<string, number>
     }
   | { type: 'SEQUENCE_RIFFFS'; groupIds: string[] }
   | { type: 'SELECT'; groupId: string }
@@ -1136,17 +1161,22 @@ export function reducer(state: AppState, action: Action): AppState {
       // clobber volumes the user already adjusted. action.vol lets a caller
       // with already-real per-stem gains (Discover) override the sqrtGain
       // default outright, still subject to that same never-clobber rule.
-      const gain = sqrtGain(action.rifff.stems.length)
       const vol = { ...state.vol }
-      for (const stem of action.rifff.stems) {
-        const key = stemKey(action.rifff.groupId, stem.slot)
-        if (vol[key] === undefined) vol[key] = action.vol?.[key] ?? gain
+      const rifffs = { ...state.rifffs }
+      for (const rifff of [action.rifff, ...(action.more ?? [])]) {
+        const gain = sqrtGain(rifff.stems.length)
+        for (const stem of rifff.stems) {
+          const key = stemKey(rifff.groupId, stem.slot)
+          if (vol[key] === undefined) vol[key] = action.vol?.[key] ?? gain
+        }
+        rifffs[rifff.groupId] = rifff
       }
       return {
         ...state,
-        rifffs: { ...state.rifffs, [action.rifff.groupId]: action.rifff },
+        rifffs,
         vol,
-        ...(action.mute ? { mute: { ...state.mute, ...action.mute } } : {})
+        ...(action.mute ? { mute: { ...state.mute, ...action.mute } } : {}),
+        ...arrivingCrops(state, action)
       }
     }
 
@@ -1672,7 +1702,8 @@ export function reducer(state: AppState, action: Action): AppState {
         channelOrder,
         stretch,
         vol: { ...state.vol, ...action.vol },
-        ...(action.mute ? { mute: { ...state.mute, ...action.mute } } : {})
+        ...(action.mute ? { mute: { ...state.mute, ...action.mute } } : {}),
+        ...arrivingCrops(state, action)
       }
     }
 

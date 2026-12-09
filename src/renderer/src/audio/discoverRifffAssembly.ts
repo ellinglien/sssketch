@@ -190,3 +190,64 @@ export function assembleDiscoverRifff(
 
   return { rifff, vol, mute }
 }
+
+/** A Discover row on its way to a project, with the window its clip leaves it heard in
+ * (@shared/discoverRowClip's clipCarry, in loop bars). null or absent: the whole loop. */
+export type DiscoverAddMember = DiscoverRifffMember & {
+  window?: { inBars: number; outBars: number } | null
+}
+
+/** What add-to-shelf and add-to-timeline dispatch. */
+export interface DiscoverAddAssembly {
+  /** The rows heard over the whole loop as one rifff, first; then one rifff per window. */
+  rifffs: Rifff[]
+  vol: Record<string, number>
+  mute: Record<string, boolean>
+  /** By groupId, for the windowed rifffs only: Arrange's left crop and played length. */
+  leftCrop: Record<string, number>
+  playedBars: Record<string, number>
+}
+
+/** The rows of a Discover loop as rifffs for a project. Arrange's left crop and played length
+ * are per RIFFF, so rows that are heard in different windows cannot share one: the rows with no
+ * window stay one rifff, and each distinct window gets a rifff of its own, cropped to it. With no
+ * window on any row this is assembleDiscoverRifff's one rifff, unchanged. Once there is a window,
+ * every rifff is the loop long (the longest stem's length), wherever that stem went. */
+export function assembleDiscoverAdd(
+  name: string,
+  members: DiscoverAddMember[],
+  bpm: number,
+  maxMembers: number = MAX_RIFFF_STEM_SLOTS
+): DiscoverAddAssembly | null {
+  const capped = members.slice(0, maxMembers)
+  if (capped.length === 0) return null
+  const out: DiscoverAddAssembly = { rifffs: [], vol: {}, mute: {}, leftCrop: {}, playedBars: {} }
+  const take = (assembly: DiscoverRifffAssembly | null): Rifff | null => {
+    if (!assembly) return null
+    out.rifffs.push(assembly.rifff)
+    Object.assign(out.vol, assembly.vol)
+    Object.assign(out.mute, assembly.mute)
+    return assembly.rifff
+  }
+  if (!capped.some((m) => m.window)) {
+    take(assembleDiscoverRifff(name, capped, bpm, capped.length))
+    return out
+  }
+  const loopBars = Math.max(...capped.map((m) => m.stem.barLength))
+  const whole = capped.filter((m) => !m.window)
+  take(assembleDiscoverRifff(name, whole, bpm, whole.length, loopBars))
+  const windows = new Map<string, DiscoverAddMember[]>()
+  for (const m of capped) {
+    if (!m.window) continue
+    const key = `${m.window.inBars}:${m.window.outBars}`
+    windows.set(key, [...(windows.get(key) ?? []), m])
+  }
+  for (const group of windows.values()) {
+    const rifff = take(assembleDiscoverRifff(name, group, bpm, group.length, loopBars))
+    const window = group[0].window
+    if (!rifff || !window) continue
+    out.leftCrop[rifff.groupId] = window.inBars
+    out.playedBars[rifff.groupId] = window.outBars
+  }
+  return out
+}

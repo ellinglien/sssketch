@@ -7,6 +7,8 @@ import type { RadioStripContext } from '@shared/radioStripModel'
 import { radioViewTopIds, type RadioView } from '@shared/radioView'
 import {
   heldSlotForCode,
+  heldStemCandidate,
+  heldStemClip,
   heldStemFromRow,
   heldStemKinds,
   rowHoldingStem,
@@ -23,10 +25,11 @@ import { warmEngineBuffer } from '../audio/warmEngineBuffer'
 import { PreviewHaltBarrier } from '../state/useCrossPreview'
 import { getPeaks, peekPeaks } from '../audio/peakCache'
 import {
+  assembleDiscoverAdd,
   assembleDiscoverRifff,
   discoverKeepMembers,
   discoverRowDisabledOnAdd,
-  type DiscoverRifffAssembly
+  type DiscoverAddAssembly
 } from '../audio/discoverRifffAssembly'
 import {
   DISCOVER_SLOT_KIND_LABEL,
@@ -266,7 +269,14 @@ import {
 } from '../state/StoreContext'
 import { resolvedPlayedBarsFromFields } from '../state/selectors'
 import { discoverSweepPct, discoverWindowLayout } from '@shared/discoverWindowLayout'
-import { clipEngineFields, sameClip, type DiscoverRowClip } from '@shared/discoverRowClip'
+import {
+  clipCarry,
+  clipEngineFields,
+  clipLoopShare,
+  moveOrSlipClip,
+  sameClip,
+  type DiscoverRowClip
+} from '@shared/discoverRowClip'
 import { discoverBreath } from '@shared/discoverBreath'
 import {
   blockedActions,
@@ -513,8 +523,11 @@ import { radioRowPlates } from '@shared/radioRowPlates'
 import {
   cancelDiscoverAlignments,
   resolveCandidateStem,
+  rotateStemBy,
   type ResolvedCandidateStem
 } from './discoverCandidateStem'
+import { showReoneNotice } from '../state/reoneNotice'
+import { scaledCover } from '@shared/radioCover'
 import type { DiscoverSeedPhase } from '@shared/discoverSeedPhase'
 import { useClaimUndo } from '../state/undoRouting'
 import {
@@ -819,6 +832,15 @@ interface PreviewMember {
   stem: ResolvedCandidateStem
   candidate: DiscoverCandidate | null
   gain: number
+}
+
+/** One row on its way out of Discover (resolveDiscoverRifff): its stem, its level, whether it
+ * was heard, and its clip. */
+interface PlacedRow {
+  stem: ResolvedCandidateStem
+  gain: number
+  disabled: boolean
+  clip: DiscoverRowClip | undefined
 }
 
 interface RadioStageRequest {
@@ -3302,6 +3324,53 @@ export function DiscoverPanel({
 
   function commitRowClip(id: string, clip: DiscoverRowClip | undefined): void {
     setSlots((prev) => prev.map((s) => (s.id === id ? { ...s, clip } : s)))
+  }
+
+  /** The share of the loop a row's CROPPED clip fills, for the silence guard (@shared/radioCover's
+   * scaledCover), or undefined for a row with no crop, which then counts exactly as it did. */
+  function rowCoverShare(rowId: string): number | undefined {
+    const clip = slotsRef.current.find((s) => s.id === rowId)?.clip
+    const lengths = resolvedBarLengthsRef.current
+    if (clip === undefined || lengths.size === 0) return undefined
+    return clipLoopShare(clip, Math.max(...lengths.values()))
+  }
+
+  /** Shift + left or right, with the pointer over a row: its clip moves one beat (half a beat
+   * with alt), or slips when it fills the loop. An edit like any other (editRowClip; Cmd: at
+   * once), on top of one still waiting. Not in a text field, and never a key something else
+   * took (a focused dial handles its own arrows and prevents the default). */
+  function handleClipNudgeKey(e: KeyboardEvent): void {
+    if (!e.shiftKey || e.ctrlKey || e.defaultPrevented) return
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+    const target = e.target as HTMLElement | null
+    if (
+      target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.isContentEditable ||
+        target.closest('[role="slider"]') !== null)
+    ) {
+      return
+    }
+    const rowId = rowsRef.current
+      ?.querySelector<HTMLElement>('[data-slot-row]:hover')
+      ?.getAttribute('data-slot-row')
+    const slot = slotsRef.current.find((s) => s.id === rowId)
+    const stem = slot ? resolvedStemsRef.current.get(slot.id) : undefined
+    const lengths = resolvedBarLengthsRef.current
+    if (!slot || !stem || lengths.size === 0) return
+    e.preventDefault()
+    const waiting = manualChangesRef.current.get(slot.id)?.pick.clip
+    const step = (e.altKey ? 1 / 8 : 1 / 4) * (e.key === 'ArrowLeft' ? -1 : 1)
+    editRowClip(
+      slot.id,
+      moveOrSlipClip(waiting !== undefined ? waiting.to : slot.clip, step, {
+        stemBars: stem.barLength,
+        loopBars: Math.max(...lengths.values())
+      }),
+      e.metaKey
+    )
   }
 
   /** One edit of a row's clip, to `to` (undefined: untouched): one undo step. While radio plays
@@ -9495,7 +9564,10 @@ export function DiscoverPanel({
   useEffect(() => {
     turnRadioRef.current = turnRadio
     intensityPressRef.current = intensityPress
-    heldKeyRef.current = handleHeldKey
+    heldKeyRef.current = (e: KeyboardEvent): void => {
+      handleHeldKey(e)
+      handleClipNudgeKey(e)
+    }
   })
   // Held stems' keys (handleHeldKey), with radio on or off: in a ref for the reason above.
   useEffect(() => {
@@ -9908,7 +9980,9 @@ export function DiscoverPanel({
           // The source's balance with its gain: the copy lands the source's stem at the
           // source's gain (rowGainFor), and follows later stems as the source does.
           gain: slot.gain,
-          balance: rowBalance(slot)
+          balance: rowBalance(slot),
+          // and its clip, as the instant copy below takes it
+          ...(slot.clip !== undefined && { clip: slot.clip })
         }
       ])
       if (immediate) commitSlotPick(copyId, pick)
@@ -9949,16 +10023,28 @@ export function DiscoverPanel({
     if (holding !== null) return removeSlot(holding)
     const kinds = heldStemKinds(held)
     const pick: SlotPick = {
-      candidate: { ...held, slotKinds: kinds },
+      // without the pad's clip: that is the new row's
+      candidate: { ...heldStemCandidate(held), slotKinds: kinds },
       barUsed: null,
       barRequested: traitMatchBar,
       unranked: true
     }
+    // The clip the stem was saved with comes back with it, on the row it adds.
+    const clip = heldStemClip(held)
     pushUndoSnapshot()
     const id = freshSlotId()
     setSlots((prev) => [
       ...prev,
-      { id, kinds, locked: false, candidate: null, hasRerolled: false, gain: 1, radioAdded: true }
+      {
+        id,
+        kinds,
+        locked: false,
+        candidate: null,
+        hasRerolled: false,
+        gain: 1,
+        radioAdded: true,
+        ...(clip !== undefined && { clip })
+      }
     ])
     if (immediate || !radioOnRef.current) commitSlotPick(id, pick)
     // Synchronous, straight after this action's own pushUndoSnapshot.
@@ -9989,7 +10075,7 @@ export function DiscoverPanel({
       const row = slots.find((s) => s.id === rowId)
       if (!row || row.candidate === null) return
       e.preventDefault()
-      void onHoldStem(index, heldStemFromRow(row.candidate, row.kinds))
+      void onHoldStem(index, heldStemFromRow(row.candidate, row.kinds, row.clip))
       return
     }
     if ((heldStems[index] ?? null) === null) return
@@ -10537,7 +10623,8 @@ export function DiscoverPanel({
         // The balance lean, against the same rows: a strong part sounding pulls a sparse pick up.
         balance: rankBalanceFor(fitRows, id, kinds),
         // No long silence (@shared/radioCover): not a stem that leaves those rows mostly silent.
-        cover: rankCoverFor(fitRows, id),
+        // (a cropped row at the share of the loop its clip fills: rowCoverShare)
+        cover: rankCoverFor(fitRows, id, rowCoverShare),
         ...(clashAmount > 0
           ? {
               clash: {
@@ -11921,7 +12008,10 @@ export function DiscoverPanel({
       slotsRef.current.map((s) => ({
         id: s.id,
         // no long silence (@shared/radioCover): a row out of the mix fills nothing
-        cover: inMix.has(s.id) && s.candidate !== null ? (s.candidate.cover ?? null) : 0,
+        cover:
+          inMix.has(s.id) && s.candidate !== null
+            ? (scaledCover(s.candidate.cover ?? null, rowCoverShare(s.id)) ?? null)
+            : 0,
         kinds: s.kinds,
         radioAdded: s.radioAdded === true,
         locked: s.locked,
@@ -12112,7 +12202,7 @@ export function DiscoverPanel({
         id: s.id,
         kinds: s.kinds,
         score: s.candidate?.intensity ?? null,
-        cover: s.candidate?.cover ?? null,
+        cover: scaledCover(s.candidate?.cover ?? null, rowCoverShare(s.id)) ?? null,
         staleness: radioTurnRef.current - (radioChangedAtRef.current.get(s.id) ?? 0),
         sounding,
         restable:
@@ -13677,9 +13767,19 @@ export function DiscoverPanel({
   // back `disabled`, at their real gain, and the assembly's `mute` Disables
   // them: what you hear is what you get, after a save too (F6 of the
   // 2026-10-08 call triage).
+  //
+  // ROW CLIPS (spec 2026-12-09-discover-row-clips-design, "Where it carries"): a row leaves as
+  // it was heard. Its clip's slip goes into the audio, a rotated copy through the re-oned copies
+  // path (rotateStemBy: recipe-named, with its lineage, on top of a seed-phase copy's rotation).
+  // What is left of a cropped clip is a window, and Arrange's left crop and played length are per
+  // rifff, so the rows of each distinct window leave as a rifff of their own
+  // (assembleDiscoverAdd). `crops: false` is keep's: the library has no crop, so every row stays
+  // in the one rifff, rotated, and `cropsLeftOff` counts the rows whose window was dropped. A row
+  // whose rotation cannot be baked is left out, and a notice says so.
   async function resolveDiscoverRifff(
-    soloed: string | null
-  ): Promise<DiscoverRifffAssembly | null> {
+    soloed: string | null,
+    crops = true
+  ): Promise<(DiscoverAddAssembly & { cropsLeftOff: number }) | null> {
     // Direct report, 2026-09-16: "when user plunks to the timeline, the
     // volume levels should be copied over pls" -- root cause traced to
     // something bigger than just gain: this filter used to require a real
@@ -13701,24 +13801,33 @@ export function DiscoverPanel({
     // gain 0, which looked unmuted and lost its level; since the 2026-10-08
     // call (F6) it comes in Disabled at its own gain, and a solo counts.
     const resolved = await Promise.all(
-      placeable.map(
-        async ({
-          id,
-          candidate,
-          seedStem,
-          gain
-        }): Promise<{ stem: ResolvedCandidateStem; gain: number; disabled: boolean } | null> => {
-          const stem = candidate
-            ? await resolveCandidateStem(candidate, seedPhase)
-            : (seedStem ?? null)
-          const disabled = discoverRowDisabledOnAdd(id, previewingSlotIds, soloed)
-          return stem ? { stem, gain, disabled } : null
-        }
-      )
+      placeable.map(async ({ id, candidate, seedStem, gain, clip }): Promise<PlacedRow | null> => {
+        const stem = candidate
+          ? await resolveCandidateStem(candidate, seedPhase)
+          : (seedStem ?? null)
+        const disabled = discoverRowDisabledOnAdd(id, previewingSlotIds, soloed)
+        return stem ? { stem, gain, disabled, clip } : null
+      })
     )
-    const placed = resolved.filter(
-      (r): r is { stem: ResolvedCandidateStem; gain: number; disabled: boolean } => r !== null
+    const heard = resolved.filter((r): r is PlacedRow => r !== null)
+    if (heard.length === 0) return null
+    // The loop the clips were heard in: the longest stem's length, as the preview's is.
+    const loopBars = Math.max(...heard.map((r) => r.stem.barLength))
+    let cropsLeftOff = 0
+    const carried = await Promise.all(
+      heard.map(async ({ stem, gain, disabled, clip }) => {
+        const carry = clipCarry(clip, { stemBars: stem.barLength, loopBars })
+        const rotated =
+          carry.phaseDeltaBars === 0 ? stem : await rotateStemBy(stem, carry.phaseDeltaBars)
+        if (rotated === null) return null
+        if (!crops && carry.window !== null) cropsLeftOff += 1
+        return { stem: rotated, gain, disabled, window: crops ? carry.window : null }
+      })
     )
+    const placed = carried.filter((r) => r !== null)
+    if (placed.length < carried.length) {
+      showReoneNotice("couldn't rotate a slipped stem · left out")
+    }
     if (placed.length === 0) return null
 
     const kinds = [...new Set(placeable.map((s) => slotKindsLabel(s.kinds)))]
@@ -13745,12 +13854,8 @@ export function DiscoverPanel({
     // `keep` into the discovered room is the one that really is capped at 8,
     // because it does write that table. Raising it to 20 needs a side table
     // and is its own piece of work.
-    return assembleDiscoverRifff(
-      `discover: ${kinds.join('+')}`,
-      placed.map(({ stem, gain, disabled }) => ({ stem, gain, disabled })),
-      bpm,
-      placed.length
-    )
+    const assembly = assembleDiscoverAdd(`discover: ${kinds.join('+')}`, placed, bpm, placed.length)
+    return assembly ? { ...assembly, cropsLeftOff } : null
   }
 
   // Commits whatever loop is currently built in Discover onto the real
@@ -13787,7 +13892,7 @@ export function DiscoverPanel({
     try {
       const assembly = await resolveDiscoverRifff(soloedSlotIdRef.current)
       if (!assembly) return
-      const { rifff, vol, mute } = assembly
+      const { rifffs, vol, mute, leftCrop, playedBars } = assembly
 
       // Appends after the furthest-right currently-placed clip, matching
       // "adds alongside, never replaces" from the design spec's own §8.4 --
@@ -13807,7 +13912,16 @@ export function DiscoverPanel({
         )
       const startBar = placedEnds.length > 0 ? Math.max(...placedEnds) : 0
 
-      dispatch({ type: 'PLACE_LOOP_ON_TIMELINE', stems: [rifff], startBar, vol, mute })
+      // (rows with a cropped clip are rifffs of their own, cropped: assembleDiscoverAdd)
+      dispatch({
+        type: 'PLACE_LOOP_ON_TIMELINE',
+        stems: rifffs,
+        startBar,
+        vol,
+        mute,
+        leftCrop,
+        playedBars
+      })
 
       // Real bug, live-reported 2026-09-17: "i just clicked add to timeline
       // and the last slot started playing the previous instance of that slot
@@ -13922,8 +14036,10 @@ export function DiscoverPanel({
     try {
       const assembly = await resolveDiscoverRifff(soloedSlotIdRef.current)
       if (!assembly) return
-      const { rifff, vol, mute } = assembly
-      dispatch({ type: 'ADD_TO_SHELF', rifff, vol, mute })
+      const { rifffs, vol, mute, leftCrop, playedBars } = assembly
+      const [rifff, ...more] = rifffs
+      // one step, however many rifffs the rows' crops made of it (assembleDiscoverAdd)
+      dispatch({ type: 'ADD_TO_SHELF', rifff, more, vol, mute, leftCrop, playedBars })
       onPublishedToShelf(rifff.groupId)
       setJustAddedToShelf(true)
       window.setTimeout(() => setJustAddedToShelf(false), 500)
@@ -13950,10 +14066,12 @@ export function DiscoverPanel({
       // with a row soloed only that row is heard. A row not heard is saved
       // silent (gain 0), as a muted row always was, since the library has no
       // Disable (discoverKeepMembers).
-      const assembly = await resolveDiscoverRifff(soloedSlotIdRef.current)
+      // The library has no crop: every row is kept in the one rifff, its slip in the audio, and
+      // a cropped row's window is left off (said in the label below).
+      const assembly = await resolveDiscoverRifff(soloedSlotIdRef.current, false)
       if (!assembly) return 'none'
-      const { rifff } = assembly
-      const members = discoverKeepMembers(assembly)
+      const [rifff] = assembly.rifffs
+      const members = discoverKeepMembers({ rifff, vol: assembly.vol, mute: assembly.mute })
       // The rows' lingering artists as of NOW, so main can refuse even if
       // its mirror has not caught up (refusesKeep).
       const saved = await window.rifffApi.saveDiscoveredRifff(
@@ -13969,8 +14087,11 @@ export function DiscoverPanel({
         window.setTimeout(() => setKeptLabel(null), 1500)
         return 'refused'
       }
-      setKeptLabel(saved.duplicate ? 'already kept' : '✓ kept')
-      window.setTimeout(() => setKeptLabel(null), 500)
+      const cropsOff = !saved.duplicate && assembly.cropsLeftOff > 0
+      setKeptLabel(
+        saved.duplicate ? 'already kept' : cropsOff ? '✓ kept · crops left off' : '✓ kept'
+      )
+      window.setTimeout(() => setKeptLabel(null), cropsOff ? 2500 : 500)
       if (!saved.duplicate) {
         // friendlyRiffName returns "misty kestrel 1a2b3c4d library"; the
         // phone's eyebrow flashes just the pair.
@@ -14934,7 +15055,10 @@ export function DiscoverPanel({
                       label: `save to pad ${armedPad + 1}`,
                       onSave: () => {
                         if (slot.candidate === null) return
-                        void onHoldStem(armedPad, heldStemFromRow(slot.candidate, slot.kinds))
+                        void onHoldStem(
+                          armedPad,
+                          heldStemFromRow(slot.candidate, slot.kinds, slot.clip)
+                        )
                         setArmedPad(null)
                       }
                     }

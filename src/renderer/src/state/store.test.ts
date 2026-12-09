@@ -4000,3 +4000,44 @@ describe('the walk actions', () => {
     expect(reducer(initialState, { type: 'COACH_START_WALK', now: T0 }).coach).toBeNull()
   })
 })
+
+describe('rifffs arriving with a crop (Discover row clips)', () => {
+  it('ADD_TO_SHELF takes more rifffs in the one step, and their left crop and played length', () => {
+    const one = makeRifff({ groupId: 'one' })
+    const two = makeRifff({ groupId: 'two' })
+    const state = reducer(initialState, {
+      type: 'ADD_TO_SHELF',
+      rifff: one,
+      more: [two],
+      leftCrop: { two: 2 },
+      playedBars: { two: 6 }
+    })
+    expect(Object.keys(state.rifffs)).toEqual(['one', 'two'])
+    expect(state.leftCrop).toEqual({ two: 2 })
+    expect(state.playedBars).toEqual({ two: 6 })
+    expect(state.vol[stemKey('two', two.stems[0].slot)]).toBeDefined()
+    // without them, the state's crops are the same objects as before
+    const plain = reducer(initialState, { type: 'ADD_TO_SHELF', rifff: one })
+    expect(plain.leftCrop).toBe(initialState.leftCrop)
+    expect(plain.playedBars).toBe(initialState.playedBars)
+  })
+
+  it('PLACE_LOOP_ON_TIMELINE takes their left crop and played length', () => {
+    const state = reducer(initialState, {
+      type: 'PLACE_LOOP_ON_TIMELINE',
+      stems: [makeRifff({ groupId: 'one' }), makeRifff({ groupId: 'two' })],
+      startBar: 4,
+      leftCrop: { two: 2 },
+      playedBars: { two: 6 }
+    })
+    expect(state.leftCrop).toEqual({ two: 2 })
+    expect(state.playedBars).toEqual({ two: 6 })
+    const plain = reducer(initialState, {
+      type: 'PLACE_LOOP_ON_TIMELINE',
+      stems: [makeRifff({ groupId: 'one' })],
+      startBar: 4
+    })
+    expect(plain.leftCrop).toBe(initialState.leftCrop)
+    expect(plain.playedBars).toBe(initialState.playedBars)
+  })
+})

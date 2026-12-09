@@ -173,6 +173,29 @@ const bakeBatched: CandidateBake = async (jobs) => {
   return results.every((result) => result !== null) ? (results as BakeBatchResult[]) : []
 }
 
+/** A row's stem rotated by `deltaBars` on top of whatever rotation it already has (a copy at the
+ * seed's rotation, a re-oned seed stem): a row clip's slip, when the row leaves Discover for a
+ * project or the library (@shared/discoverRowClip's clipCarry). Through the same re-oned copies
+ * path as an alignment, with the same lineage, and never adopted by anything in Discover. A slip
+ * that wraps to nothing is the stem as it is; one that undoes a copy's rotation is the original.
+ * null when the bake fails. */
+export async function rotateStemBy(
+  stem: ResolvedCandidateStem,
+  deltaBars: number,
+  bake: CandidateBake = bakeBatched
+): Promise<ResolvedCandidateStem | null> {
+  if (rotationSecForBars(deltaBars, stem) === 0) return stem
+  const lineage = phaseLineage(stem)
+  const total = lineage.bars + deltaBars
+  if (lineage.sourcePath !== stem.path && rotationSecForBars(total, stem) === 0) {
+    const original = { ...stem, path: lineage.sourcePath }
+    delete original.phaseSourcePath
+    delete original.phaseBars
+    return original
+  }
+  return alignCandidateStem(stem, total, bake)
+}
+
 /** Bumped when Discover closes (cancelDiscoverAlignments): an alignment begun before it bakes
  * nothing it hasn't started, and says nothing if it fails. */
 let alignSession = 0

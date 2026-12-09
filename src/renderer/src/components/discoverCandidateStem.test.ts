@@ -4,6 +4,7 @@ import {
   cancelDiscoverAlignments,
   peekResolvedCandidateStem,
   resolveCandidateStem,
+  rotateStemBy,
   type ResolvedCandidateStem
 } from './discoverCandidateStem'
 import type { ReoneBakeJob } from '@shared/reonedRotation'
@@ -242,5 +243,74 @@ describe('resolveCandidateStem cache keying', () => {
       expect(await pending).toBeNull()
       expect(showReoneNotice).not.toHaveBeenCalled()
     })
+  })
+})
+
+describe("rotateStemBy (a row clip's slip, on its way to a project)", () => {
+  const copy: ResolvedCandidateStem = {
+    ...raw,
+    path: '/lib/.bakes/seed.baked.wav',
+    phaseSourcePath: '/lib/stems/x/s9',
+    phaseBars: 1.5
+  }
+  const baked = async (
+    jobs: ReoneBakeJob[]
+  ): Promise<{ path: string; bakedPath: string; durationSec: number }[]> => [
+    { path: jobs[0].path, bakedPath: '/lib/.bakes/new.baked.wav', durationSec: 8 }
+  ]
+
+  it('a raw stem is baked by the slip, with its lineage', async () => {
+    const sent: ReoneBakeJob[][] = []
+    const out = await rotateStemBy(raw, -1, async (jobs) => {
+      sent.push(jobs)
+      return baked(jobs)
+    })
+    // -1 bar of a 4-bar, 8 s stem: the copy starts 3 bars in
+    expect(sent).toEqual([[{ path: '/lib/stems/x/s9', rotationSec: 6 }]])
+    expect(out).toEqual({
+      ...raw,
+      path: '/lib/.bakes/new.baked.wav',
+      phaseSourcePath: '/lib/stems/x/s9',
+      phaseBars: -1
+    })
+  })
+
+  it("on a copy at the seed's rotation the slip is on top, baked from the original by the total", async () => {
+    const sent: ReoneBakeJob[][] = []
+    const out = await rotateStemBy(copy, -1, async (jobs) => {
+      sent.push(jobs)
+      return baked(jobs)
+    })
+    expect(sent).toEqual([
+      [
+        {
+          path: '/lib/.bakes/seed.baked.wav',
+          rotationSec: 6,
+          recipe: { sourcePath: '/lib/stems/x/s9', rotationSec: 1 }
+        }
+      ]
+    ])
+    expect(out?.phaseSourcePath).toBe('/lib/stems/x/s9')
+    expect(out?.phaseBars).toBe(0.5)
+  })
+
+  it('a slip that wraps to nothing bakes nothing', async () => {
+    const never = async (): Promise<never> => {
+      throw new Error('should not bake')
+    }
+    expect(await rotateStemBy(raw, 0, never)).toBe(raw)
+    expect(await rotateStemBy(copy, 4, never)).toBe(copy)
+  })
+
+  it("a slip that undoes a copy's rotation is the original again, with no lineage", async () => {
+    const out = await rotateStemBy(copy, -1.5, async () => {
+      throw new Error('should not bake')
+    })
+    expect(out).toEqual({ ...raw })
+    expect(out && 'phaseSourcePath' in out).toBe(false)
+  })
+
+  it('is null when the bake fails', async () => {
+    expect(await rotateStemBy(raw, -1, async () => [])).toBeNull()
   })
 })
