@@ -107,6 +107,20 @@ export function discoverWindowLayout({
   }
 }
 
+/** A CSS mask for a cropped clip: opaque over the heard stretches (the layout's audiblePcts),
+ * transparent over the silence, with hard edges. */
+export function audibleMaskGradient(
+  audible: readonly { fromPct: number; toPct: number }[]
+): string {
+  const stops = audible.flatMap((a) => [
+    `transparent ${a.fromPct}%`,
+    `#000 ${a.fromPct}%`,
+    `#000 ${a.toPct}%`,
+    `transparent ${a.toPct}%`
+  ])
+  return `linear-gradient(to right, ${stops.join(', ')})`
+}
+
 /** Where the ONE playhead sits, as a percentage of the window. It sweeps
  * across as many WHOLE laps as fit, then returns to the left edge -- so a
  * 12-bar loop in a 32-bar window sweeps 24 bars and never restarts mid-lap

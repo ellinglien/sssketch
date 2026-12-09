@@ -380,12 +380,12 @@ On screen they are **pads**. The mouse's way to save: click a pad's number (`arm
 `DiscoverPanel.tsx`), then a row; while a pad is armed each row with a stem shows a full-row
 "save to pad N" button (`padSave`, `DiscoverSlotRow.tsx`). Escape or the number again cancels.
 
-### Discover row clips (stage 1 of 3)
+### Discover row clips (stage 2 of 3)
 
 Spec `docs/superpowers/specs/2026-12-09-discover-row-clips-design.md`. A Discover row can carry a
 `clip` (`DiscoverSlot.clip`, `src/shared/discoverRowClip.ts`): `anchorBars`, `inBars`, `outBars`
-in loop bars (`outBars: null` is the loop's end). No clip is untouched, and such a row is built
-exactly as before.
+in loop bars (`outBars: null` is the loop's end). Outside its edges the row is silent; an edge
+dragged back out repeats the stem. No clip is untouched, and such a row is built exactly as before.
 
 - **To the engine:** `clipEngineFields` gives `buildEngineProject`'s `stemClips` option (by stem
   key), which replaces the riff's offset, left crop and played length for that stem. The toolkit's
@@ -394,18 +394,29 @@ exactly as before.
   (`playedBars: 0`) with a mute region over the rest. No engine change.
 - **It is the row's:** the stored clip is never rewritten by a stem passing through. It is clamped
   to the stem and loop where it is used (`buildAndPushPreview`, the row's drawing).
-- **Edits** go through `editRowClip` (`DiscoverPanel.tsx`): one undo step, and while radio plays a
-  manual change on the next bar line. It rides the queue as a `SlotPick` with `clip` set and the
-  row's own stem; the stage carries the clip (`RadioStageRequest.clips`), and `commitSlotPick`
-  sets only the clip for such a pick. Any new code that commits or counts queue entries as stem
-  changes must skip `pick.clip`.
+- **Gestures** (`DiscoverSlotRow.tsx`, all with shift held on the waveform, so the plain vertical
+  drag stays the level's): click is "start here" (a slip); a drag from within `CLIP_GRAB_PX` of an
+  edge crops or extends it (any lap of the window); a drag from anywhere else moves the clip, or
+  slips one that fills the loop; double-click resets. Snapped to the beat, at least one beat long
+  (`MIN_CLIP_BARS`). The pure half is `clipGrabAt` and `dragClip`. A click waits
+  `CLIP_CLICK_WAIT_MS` before it is asked for, so a double-click is one edit. Escape cancels a
+  drag.
+- **Edits** end in one `onClipEdit(clip)` call to `editRowClip` (`DiscoverPanel.tsx`): one undo
+  step, and while radio plays a manual change on the next bar line. It rides the queue as a
+  `SlotPick` with `clip` set and the row's own stem; the stage carries the clip
+  (`RadioStageRequest.clips`), and `commitSlotPick` sets only the clip for such a pick. An edit
+  made while another waits replaces it under the same undo step. Any new code that commits or
+  counts queue entries as stem changes must skip `pick.clip`.
+- **Drawing:** `discoverWindowLayout` takes the clip (`anchorBars`, `inBars`, `outBars`) and gives
+  the rotation, the heard stretches per lap (`audiblePcts`) and the edges. The row cuts the silence
+  out of its waveform layers with one mask on a wrapper (`audibleMaskGradient`); a row with no
+  crop has no wrapper. A clip not heard yet (under a drag, a click waiting, an edit waiting for
+  its bar line: `clipWaiting`, from the panel's `waitingClips`) is drawn dimmed in the row's place.
 - **Resync:** one effect keyed on the rows' clips pushes the project after any change of one
   (commit, landing, undo, redo).
-- **Fold mode:** a stem with a clip is left out of `stemCycleRows`.
-- **Temporary UI:** shift-click on a row's waveform is "start here" (a slip, snapped to the beat),
-  shift-double-click resets. A slip is drawn rotated (`discoverWindowLayout`'s `anchorBars`); a
-  crop's silence is not drawn yet. Stage 2 is the drag UI, stage 3 carrying (pads, keep, the
-  silence guard's share).
+- **Fold mode:** a stem with a clip is left out of `stemCycleRows`, and its row shows no fold
+  label or dot.
+- Stage 3 is carrying: pads, keep and add, the silence guard's share. Nudge keys are not built.
 
 ### Metronome
 

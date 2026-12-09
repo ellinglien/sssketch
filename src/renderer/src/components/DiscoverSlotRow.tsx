@@ -40,10 +40,18 @@ import {
   MATCH_METER_STEPS
 } from '@shared/discoverMatchMeter'
 import type { ArrangeRole } from '@shared/stemRole'
-import { discoverWindowLayout } from '@shared/discoverWindowLayout'
-import { clampClip, snapToBeat } from '@shared/discoverRowClip'
+import { audibleMaskGradient, discoverWindowLayout } from '@shared/discoverWindowLayout'
+import {
+  clampClip,
+  clipGrabAt,
+  dragClip,
+  sameClip,
+  slipClip,
+  snapToBeat,
+  type DiscoverRowClip
+} from '@shared/discoverRowClip'
 import { rowKeyLabel } from '@shared/discoverKey'
-import { startPointerDrag } from './dragUtils'
+import { startPointerDrag, suppressNextSyntheticClick } from './dragUtils'
 import { type Stem } from '@shared/types'
 import type { DiscoverCandidate } from '../../../main/discoverCandidates'
 import type { DiscoverSlot } from './DiscoverPanel'
@@ -264,6 +272,12 @@ function RadioRoleButtons({
   )
 }
 
+// Row clips: how near an edge a shift-drag takes hold of it, how far a press must travel to be a
+// drag rather than a click, and how long a shift-click waits for a second (the reset).
+const CLIP_GRAB_PX = 6
+const CLIP_DRAG_PX = 4
+const CLIP_CLICK_WAIT_MS = 220
+
 export function DiscoverSlotRow({
   slot,
   radioApproach,
@@ -296,8 +310,8 @@ export function DiscoverSlotRow({
   onRemove,
   onDuplicate,
   padSave,
-  onClipStartHere,
-  onClipReset,
+  onClipEdit,
+  clipWaiting,
   onReroll,
   onRerollRandom,
   onTogglePreview,
@@ -414,12 +428,12 @@ export function DiscoverSlotRow({
   onDuplicate: (immediate: boolean) => void
   /** A pad is armed (HeldStemsStrip): the row offers itself, and a click saves its stem there. */
   padSave?: { label: string; onSave: () => void } | null
-  /** TEMPORARY (row clips, stage 1; the drag UI of stage 2 replaces it): shift-click on the
-   * waveform slips the stem so the clicked position plays at the loop's start (`loopBars`: the
-   * position in the loop, snapped to the beat). Shift-double-click resets the row's clip.
-   * `immediate` is Cmd held, as on onReroll. */
-  onClipStartHere?: (loopBars: number, immediate: boolean) => void
-  onClipReset?: (immediate: boolean) => void
+  /** Row clips: the gestures on the waveform with shift held (click: start here; drag an edge:
+   * crop or extend; drag elsewhere: move; double-click: reset) each end in ONE call with the clip
+   * the row should have (undefined: untouched). `immediate` is Cmd held, as on onReroll. */
+  onClipEdit?: (clip: DiscoverRowClip | undefined, immediate: boolean) => void
+  /** A clip edit of this row waiting for its bar line (radio): drawn, dimmed, until it lands. */
+  clipWaiting?: { to: DiscoverRowClip | undefined } | null
   onReroll: (immediate: boolean) => void
   /** DiscoverPanel's own rerollRandomSlot -- bypasses confirmed/embedding/
    * instrument matching entirely, picking any stem from the user's own
@@ -671,19 +685,29 @@ export function DiscoverSlotRow({
   // trigger button's own getBoundingClientRect on open) or null when closed.
   // See DiscoverNearbyPopover.tsx.
   const [nearbyMenu, setNearbyMenu] = useState<{ x: number; y: number } | null>(null)
-  // Row clips, what the eye gets: a line under a shift-held pointer where "start here" would
-  // land (snapped), and that line held after the click until the row's clip changes (the edit
-  // waits for its bar line while radio plays). Percent of the waveform's width.
+  // Row clips. Shift held with the pointer on the waveform is the clip mode: the waveform is
+  // outlined, its clip's edges show as handles, and a guide line follows the pointer, snapped
+  // (percent of the waveform's width), at once, before the pointer moves.
   const [clipGuidePct, setClipGuidePct] = useState<number | null>(null)
-  const [clipMark, setClipMark] = useState<{ pct: number; from: number | undefined } | null>(null)
-  const clipAnchor = slot.clip?.anchorBars
-  // Shift held with the pointer on the waveform is the start-point mode: the waveform is outlined
-  // and the guide shows at once, before the pointer moves.
   const clipHoverRef = useRef<{ x: number; el: HTMLButtonElement } | null>(null)
   const [clipHovered, setClipHovered] = useState(false)
   const [clipMode, setClipMode] = useState(false)
-  // held only while the row still has the clip it was clicked under
-  const clipMarkPct = clipMark && clipMark.from === clipAnchor ? clipMark.pct : null
+  const [clipNearEdge, setClipNearEdge] = useState(false)
+  // A clip not heard yet, drawn dimmed in the row's place: the drag under the hand, else a click
+  // waiting out the double-click's time, else an edit waiting for its bar line (clipWaiting).
+  const [clipDrag, setClipDrag] = useState<{ to: DiscoverRowClip | undefined } | null>(null)
+  const [clipClick, setClipClick] = useState<{ to: DiscoverRowClip | undefined } | null>(null)
+  const clipClickTimerRef = useRef<number | null>(null)
+  const onClipEditRef = useRef(onClipEdit)
+  useEffect(() => {
+    onClipEditRef.current = onClipEdit
+  })
+  useEffect(
+    () => () => {
+      if (clipClickTimerRef.current !== null) window.clearTimeout(clipClickTimerRef.current)
+    },
+    []
+  )
   const nearbyButtonRef = useRef<HTMLButtonElement>(null)
   // Stable across renders (useCallback, empty deps) -- DiscoverNearbyPopover's
   // own outside-click dismissal effect depends on this identity ([onClose,
@@ -838,9 +862,9 @@ export function DiscoverSlotRow({
   // dedicated "m" button only) -- a plain click here is now simply inert,
   // not a toggle.
   function handleGainDragStart(e: React.MouseEvent): void {
-    // shift is the clip's (handleClipClick): no level drag under a shift-click
+    // shift is the clip's: a click, or a drag of an edge or of the clip (startClipDrag)
     if (e.shiftKey) {
-      e.preventDefault() // no text selection from the shift-click
+      startClipDrag(e as React.MouseEvent<HTMLButtonElement>)
       return
     }
     const startGain = slot.gain
@@ -858,10 +882,27 @@ export function DiscoverSlotRow({
     })
   }
 
-  /** TEMPORARY (row clips, stage 1): shift-click is "start here", shift-double-click resets. The
-   * window shows the loop several times over, so the click is wrapped into one lap. */
-  /** The pointer's place in the waveform's window, snapped to the beat, in bars and percent. */
-  function clipPointAt(x: number, el: HTMLButtonElement): { bars: number; pct: number } | null {
+  // ROW CLIPS: the gestures (spec 2026-12-09-discover-row-clips-design). All with shift held,
+  // so the plain vertical drag stays the level's.
+  const clipFrame =
+    resolvedStem && maxBarLength > 0
+      ? { stemBars: resolvedStem.barLength, loopBars: maxBarLength }
+      : null
+  // What an edit starts from: the clip already asked for, when one is not heard yet.
+  const clipAsked = clipClick ?? clipWaiting ?? null
+  const clipBase = clipAsked !== null ? clipAsked.to : slot.clip
+  const clipPlanned = clipDrag ?? clipAsked
+  // The clip the waveform draws, clamped to this stem and loop.
+  const clipShown = clipFrame
+    ? clampClip(clipPlanned !== null ? clipPlanned.to : slot.clip, clipFrame)
+    : undefined
+
+  /** The pointer's place in the waveform's window: snapped to the beat in bars and percent, and
+   * as it is (`rawBars`), with how many bars a pixel is. */
+  function clipPointAt(
+    x: number,
+    el: HTMLButtonElement
+  ): { bars: number; pct: number; rawBars: number; barsPerPx: number } | null {
     if (!resolvedStem) return null
     const rect = el.getBoundingClientRect()
     if (!(rect.width > 0) || !(maxBarLength > 0)) return null
@@ -869,16 +910,23 @@ export function DiscoverSlotRow({
       stemBars: resolvedStem.barLength,
       loopBars: maxBarLength
     })
-    const bars = snapToBeat(((x - rect.left) / rect.width) * windowBars)
-    return { bars, pct: (bars / windowBars) * 100 }
+    const rawBars = ((x - rect.left) / rect.width) * windowBars
+    const bars = snapToBeat(rawBars)
+    return { bars, pct: (bars / windowBars) * 100, rawBars, barsPerPx: windowBars / rect.width }
   }
 
-  /** The mode and its guide, from whether shift is down and where the pointer last was. */
+  /** The mode, its guide and whether an edge is in reach, from whether shift is down and where
+   * the pointer last was. */
   function setClipModeFor(shift: boolean): void {
-    const at = clipHoverRef.current
-    const pct = shift && at ? (clipPointAt(at.x, at.el)?.pct ?? null) : null
-    setClipMode(shift && pct !== null)
-    setClipGuidePct(pct)
+    const hover = clipHoverRef.current
+    const at = shift && hover ? clipPointAt(hover.x, hover.el) : null
+    setClipMode(at !== null)
+    setClipGuidePct(at?.pct ?? null)
+    setClipNearEdge(
+      at !== null &&
+        clipFrame !== null &&
+        clipGrabAt(clipBase, at.rawBars, CLIP_GRAB_PX * at.barsPerPx, clipFrame).kind !== 'move'
+    )
   }
   const setClipModeRef = useRef(setClipModeFor)
   useEffect(() => {
@@ -897,18 +945,85 @@ export function DiscoverSlotRow({
     }
   }, [clipHovered])
 
+  function dropClipClick(): void {
+    if (clipClickTimerRef.current !== null) window.clearTimeout(clipClickTimerRef.current)
+    clipClickTimerRef.current = null
+    setClipClick(null)
+  }
+
+  /** Shift-click: "start here", a slip that puts the clicked beat at the loop's start. It waits
+   * out a double-click's time before it is asked for (drawn meanwhile), so a shift-double-click,
+   * the reset, is one edit and one undo step and the slip is never heard first. */
   function handleClipClick(e: React.MouseEvent<HTMLButtonElement>): void {
-    if (!e.shiftKey || !resolvedStem) return
+    if (!e.shiftKey || !clipFrame) return
+    const immediate = e.metaKey
     if (e.detail >= 2) {
-      setClipMark(null)
-      onClipReset?.(e.metaKey)
+      dropClipClick()
+      onClipEdit?.(undefined, immediate)
       return
     }
     const at = clipPointAt(e.clientX, e.currentTarget)
     if (!at) return
-    // a click on the start it already has changes nothing, so nothing waits
-    setClipMark(at.bars % maxBarLength === 0 ? null : { pct: at.pct, from: clipAnchor })
-    onClipStartHere?.(at.bars % maxBarLength, e.metaKey)
+    // the window shows the loop several times over: the click is wrapped into one lap
+    const to = slipClip(clipBase, -(at.bars % maxBarLength), clipFrame)
+    dropClipClick()
+    // a click on the start it already has asks for nothing
+    if (sameClip(to, clampClip(clipBase, clipFrame))) return
+    setClipClick({ to })
+    clipClickTimerRef.current = window.setTimeout(() => {
+      clipClickTimerRef.current = null
+      // through the ref: this render's onClipEdit is CLIP_CLICK_WAIT_MS old by now
+      onClipEditRef.current?.(to, immediate)
+      setClipClick(null)
+    }, CLIP_CLICK_WAIT_MS)
+  }
+
+  /** Shift-drag: an edge within reach is cropped or extended, anywhere else the clip moves (a
+   * clip that fills the loop slips). Snapped to the beat. The waveform shows the edit while the
+   * hand moves; the sound follows on release, through onClipEdit. Escape cancels. A press that
+   * never moves past CLIP_DRAG_PX is a click (handleClipClick). */
+  function startClipDrag(e: React.MouseEvent<HTMLButtonElement>): void {
+    e.preventDefault() // no text selection from the shift-click
+    const el = e.currentTarget
+    const from = clipPointAt(e.clientX, el)
+    if (!from || !clipFrame) return
+    const frame = clipFrame
+    const base = clipBase
+    const grab = clipGrabAt(base, from.rawBars, CLIP_GRAB_PX * from.barsPerPx, frame)
+    const startX = e.clientX
+    let moved = false
+    let cancelled = false
+    let to = base
+    const onMove = (ev: MouseEvent): void => {
+      if (cancelled || (!moved && Math.abs(ev.clientX - startX) < CLIP_DRAG_PX)) return
+      const at = clipPointAt(ev.clientX, el)
+      if (!at) return
+      if (!moved) dropClipClick() // a click still waiting is under this drag: `base` has it
+      moved = true
+      to = dragClip(base, grab, from.bars, at.bars, frame)
+      setClipDrag({ to })
+    }
+    const onKey = (ev: KeyboardEvent): void => {
+      if (ev.key !== 'Escape') return
+      // this Escape is the drag's alone
+      ev.preventDefault()
+      ev.stopPropagation()
+      cancelled = true
+      setClipDrag(null)
+    }
+    const onUp = (ev: MouseEvent): void => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+      window.removeEventListener('keydown', onKey, true)
+      // a drag (or a cancelled one) is not also a click
+      if (moved || cancelled) suppressNextSyntheticClick()
+      if (!moved || cancelled) return
+      onClipEditRef.current?.(to, ev.metaKey)
+      setClipDrag(null)
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+    window.addEventListener('keydown', onKey, true)
   }
 
   function handleClipHover(e: React.MouseEvent<HTMLButtonElement>): void {
@@ -922,6 +1037,7 @@ export function DiscoverSlotRow({
     setClipHovered(false)
     setClipMode(false)
     setClipGuidePct(null)
+    setClipNearEdge(false)
   }
 
   // Reports the effective resolved stem up to DiscoverPanel every time it
@@ -1295,8 +1411,8 @@ export function DiscoverSlotRow({
             background: 'transparent',
             border: 'none',
             overflow: 'hidden',
-            cursor: clipMode ? 'crosshair' : 'ns-resize',
-            // the start-point mode (shift): the waveform it will act on
+            cursor: clipMode ? (clipNearEdge ? 'ew-resize' : 'crosshair') : 'ns-resize',
+            // the clip mode (shift): the waveform it will act on
             outline: clipMode ? '1px solid var(--ra-text)' : 'none',
             outlineOffset: -1,
             // Same 2026-09-21 report as `working` above -- a slot that
@@ -1341,14 +1457,38 @@ export function DiscoverSlotRow({
             const layout = discoverWindowLayout({
               stemBars: resolvedStem.barLength,
               loopBars: maxBarLength,
-              // a slipped row draws rotated, as it is heard (a crop's silence is not drawn yet)
-              anchorBars: clampClip(slot.clip, {
-                stemBars: resolvedStem.barLength,
-                loopBars: maxBarLength
-              })?.anchorBars
+              // the row's clip as it is heard (or as asked for): rotated, silent outside its edges
+              anchorBars: clipShown?.anchorBars,
+              inBars: clipShown?.inBars,
+              outBars: clipShown?.outBars
             })
+            // A cropped clip's silence is cut out of all three waveform layers by one mask on a
+            // wrapper around them; a clip not heard yet is dimmed there. A row with neither has
+            // no wrapper: its layers are the button's children, as they always were.
+            const clipWrap =
+              layout.audiblePcts !== null || clipPlanned !== null
+                ? {
+                    position: 'absolute' as const,
+                    inset: 0,
+                    ...(layout.audiblePcts !== null && {
+                      maskImage: audibleMaskGradient(layout.audiblePcts),
+                      WebkitMaskImage: audibleMaskGradient(layout.audiblePcts)
+                    }),
+                    ...(clipPlanned !== null && { opacity: 0.5 })
+                  }
+                : null
+            // The clip's edges: handles in the clip mode and under a drag, thin lines on a
+            // cropped clip otherwise, nothing on an uncropped row.
+            const clipHandles = clipMode || clipDrag !== null
+            const clipEdges =
+              clipHandles || layout.audiblePcts !== null
+                ? [
+                    ...layout.inEdgePcts.map((p) => ({ p, out: false })),
+                    ...layout.outEdgePcts.map((p) => ({ p, out: true }))
+                  ]
+                : []
             const gainClipPct = (1 - slot.gain) * 100
-            return (
+            const waves = (
               <>
                 {/* ONE element per layer, not one <Waveform> per tile
                 (Elling, 2026-09-30: "i think it's slowing the app down
@@ -1409,6 +1549,11 @@ export function DiscoverSlotRow({
                     </div>
                   </div>
                 )}
+              </>
+            )
+            return (
+              <>
+                {clipWrap ? <div style={clipWrap}>{waves}</div> : waves}
                 {radioLayout && (
                   // a change's riser, filling along the row's foot toward the one
                   <div className="mv-riser" aria-hidden />
@@ -1428,23 +1573,33 @@ export function DiscoverSlotRow({
                 )}
                 <LoopLines lefts={layout.restartLinePcts.map((p) => `${p}%`)} kind="restart" />
                 <LoopLines lefts={layout.loopTopLinePcts.map((p) => `${p}%`)} kind="loopTop" />
-                {[clipGuidePct, clipMarkPct].map(
-                  (pct, i) =>
-                    pct !== null && (
-                      <div
-                        key={i}
-                        style={{
-                          position: 'absolute',
-                          top: 0,
-                          bottom: 0,
-                          left: `${pct}%`,
-                          // the waiting start is the heavier of the two
-                          width: i === 1 ? 2 : 1,
-                          background: 'var(--ra-text)',
-                          pointerEvents: 'none'
-                        }}
-                      />
-                    )
+                {clipEdges.map(({ p, out }) => (
+                  <div
+                    key={`${out ? 'out' : 'in'}${p}`}
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      bottom: 0,
+                      // each line sits inside its clip
+                      left: out ? `calc(${p}% - ${clipHandles ? 2 : 1}px)` : `${p}%`,
+                      width: clipHandles ? 2 : 1,
+                      background: clipHandles ? 'var(--ra-text)' : 'var(--ra-text-3)',
+                      pointerEvents: 'none'
+                    }}
+                  />
+                ))}
+                {clipGuidePct !== null && clipDrag === null && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      bottom: 0,
+                      left: `${clipGuidePct}%`,
+                      width: 1,
+                      background: 'var(--ra-text)',
+                      pointerEvents: 'none'
+                    }}
+                  />
                 )}
               </>
             )

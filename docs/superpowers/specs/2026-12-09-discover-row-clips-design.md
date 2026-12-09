@@ -1,7 +1,7 @@
 # Discover rows as clips: slip, crop, extend
 
-Status: DRAFT for Elling to read (written 2026-12-09). Decisions 1, 2 and 4 below are his
-(2026-12-09); the rest is the draft's. Not planned, not built.
+Status: stages 1 and 2 built (2026-12-09), stage 3 not. Decisions 1, 2 and 4 below are Elling's
+(2026-12-09); the rest is the draft's.
 
 Elling, 2026-12-09: "select the start point for any stem inside discover ... as you go", then
 "and crop as well, and some shifting ... like the main view but within discover", and: "this
@@ -43,9 +43,10 @@ One pure module, `src/shared/discoverRowClip.ts`. A row carries an optional `cli
   `buildEngineProject` sets them per riff today; it gains a per-stem override
   (`options.stemClips`, keyed by stem key), and Discover passes each row's clip through it.
   No wire-format change.
-- **To settle in planning:** a window that ends before the anchor needs a negative `playedBars`,
-  which the engine reads as "unset". Either the builder moves the anchor back one stem length
-  when it can, or the engine accepts it (a small C++ change, with its test).
+- **Settled in stage 1:** a window that ends before the anchor would need a negative
+  `playedBars`, which the engine reads as "unset", and the anchor cannot sit before the loop's
+  start. So the window is played on to the anchor (`playedBars: 0`) and a mute region silences the
+  stretch between the right edge and the anchor. No engine change.
 
 ## Rules
 
@@ -69,11 +70,22 @@ One pure module, `src/shared/discoverRowClip.ts`. A row carries an optional `cli
 The row's waveform draws the clip in the fixed window it already has (`discoverWindowLayout`):
 the stem's audio between the edges, nothing outside them, and a tick where each repeat starts.
 
-Gestures (draft, his decision 3 open: "i'm not sure"):
+Gestures, as built in stage 2 (2026-12-09). All with **shift held** over the row's waveform, which
+is the clip mode: the waveform is outlined, the clip's edges show as handles and a snap line
+follows the pointer. Without shift the waveform is the level, as before.
 
-- Edges: a handle at each end of the clip, as in Arrange.
-- Body, sideways: move. With alt: slip.
-- Body, up and down: the level, as today. A drag locks to the direction it starts in.
+- **Shift-click:** start here. The clicked beat plays at the loop's start (a slip).
+- **Shift-drag from an edge** (within a few pixels, any lap of the window): crop or extend that
+  edge. Snapped to the beat, inside the loop, at least one beat long.
+- **Shift-drag from anywhere else:** move the clip, audio and edges together, stopped at the
+  loop's ends. A clip that fills the loop has nowhere to move, so there the drag slips it.
+- **Shift-double-click:** reset to untouched. A shift-click waits about a fifth of a second for a
+  second click before it is asked for, so the reset is one edit and the slip is never heard first.
+- **Escape** during a drag cancels it.
+- While the hand drags, and while an edit waits for its bar line, the row draws the clip it will
+  have, dimmed. The sound follows on release: one undo step per gesture.
+
+Not built: the modifier that frees the snap, the nudge keys, handles without shift.
 
 ## Where it carries
 

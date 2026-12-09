@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  audibleMaskGradient,
   DISCOVER_MAX_TILES,
   DISCOVER_WINDOW_BARS,
   discoverSweepPct,
@@ -115,6 +116,19 @@ describe('a cropped clip (inBars, outBars)', () => {
     ])
     expect(layout.inEdgePcts).toEqual([1, 13, 25].map(pc))
     expect(layout.outEdgePcts).toEqual([11, 23].map(pc))
+  })
+})
+
+describe('audibleMaskGradient', () => {
+  it('opaque only over the heard stretches, with hard edges', () => {
+    expect(
+      audibleMaskGradient([
+        { fromPct: 0, toPct: 25 },
+        { fromPct: 50, toPct: 100 }
+      ])
+    ).toBe(
+      'linear-gradient(to right, transparent 0%, #000 0%, #000 25%, transparent 25%, transparent 50%, #000 50%, #000 100%, transparent 100%)'
+    )
   })
 })
 

@@ -266,13 +266,7 @@ import {
 } from '../state/StoreContext'
 import { resolvedPlayedBarsFromFields } from '../state/selectors'
 import { discoverSweepPct, discoverWindowLayout } from '@shared/discoverWindowLayout'
-import {
-  clipEngineFields,
-  sameClip,
-  slipClip,
-  type ClipFrame,
-  type DiscoverRowClip
-} from '@shared/discoverRowClip'
+import { clipEngineFields, sameClip, type DiscoverRowClip } from '@shared/discoverRowClip'
 import { discoverBreath } from '@shared/discoverBreath'
 import {
   blockedActions,
@@ -1644,7 +1638,10 @@ export function DiscoverPanel({
     const dots = radioFoldDotsRef.current
     const lapsSinceDots = radioFoldMoveRef.current.laps - dots.laps
     rowsRef.current?.querySelectorAll<HTMLElement>('[data-fold-dot]').forEach((dot) => {
-      const r = dots.rows.find((x) => x.rowId === dot.dataset.foldDot)
+      // (a row with a clip does not fold: no dot)
+      const r = slotsRef.current.find((s) => s.id === dot.dataset.foldDot)?.clip
+        ? undefined
+        : dots.rows.find((x) => x.rowId === dot.dataset.foldDot)
       dot.style.display = r !== undefined && playing ? 'block' : 'none'
       if (r === undefined || !playing) return
       const frac = radioFoldPhaseDot(
@@ -3307,33 +3304,24 @@ export function DiscoverPanel({
     setSlots((prev) => prev.map((s) => (s.id === id ? { ...s, clip } : s)))
   }
 
-  /** One edit of a row's clip: one undo step. While radio plays and the row is in the mix it is
-   * one of the user's manual changes and lands on the next bar line (queueManualChange, carrying
-   * the row's own stem again and the clip it will have); with Cmd, with radio off or on a row out
-   * of the mix, at once. An edit made while another waits replaces it. A stem change (or a
-   * hook's or the arc's landing) waiting on the row wins, as it does over any second click. */
-  function editRowClip(
-    id: string,
-    edit: (clip: DiscoverRowClip | undefined, frame: ClipFrame) => DiscoverRowClip | undefined,
-    immediate: boolean
-  ): void {
+  /** One edit of a row's clip, to `to` (undefined: untouched): one undo step. While radio plays
+   * and the row is in the mix it is one of the user's manual changes and lands on the next bar
+   * line (queueManualChange, carrying the row's own stem again and the clip it will have); with
+   * Cmd, with radio off or on a row out of the mix, at once. An edit made while another waits
+   * replaces it, under the same undo step. A stem change (or a hook's or the arc's landing)
+   * waiting on the row wins, as it does over any second click. */
+  function editRowClip(id: string, to: DiscoverRowClip | undefined, immediate: boolean): void {
     const slot = slotsRef.current.find((s) => s.id === id)
     const stem = resolvedStemsRef.current.get(id)
-    const lengths = resolvedBarLengthsRef.current
-    if (!slot || !stem || lengths.size === 0) return
+    if (!slot || !stem) return
     const waiting = manualChangesRef.current.get(id)
     if (waiting !== undefined && waiting.pick.clip === undefined) return
-    // From the clip the row HAS, which is the one its waveform draws, not from one still waiting.
-    const to = edit(slot.clip, {
-      stemBars: stem.barLength,
-      loopBars: Math.max(...lengths.values())
-    })
-    if (waiting?.pick.clip !== undefined) {
-      if (sameClip(to, waiting.pick.clip.to)) return
+    if (waiting !== undefined) {
+      if (sameClip(to, waiting.pick.clip?.to)) return
       withdrawManualChange(id, 'clip-edit-replaced')
     }
     if (sameClip(to, slot.clip)) return
-    pushUndoSnapshot()
+    if (waiting === undefined) pushUndoSnapshot()
     if (radioOnRef.current && !immediate && previewingSlotIdsRef.current.has(id)) {
       queueManualChange(
         id,
@@ -3345,7 +3333,7 @@ export function DiscoverPanel({
           clip: { to }
         },
         false,
-        undoSequence.latest(),
+        waiting?.undoSeq ?? undoSequence.latest(),
         false,
         { kind: 'cut', beats: 4 },
         { stem }
@@ -4037,12 +4025,23 @@ export function DiscoverPanel({
   // describes).
   const [undoSequence] = useState(() => new UndoSnapshotSequence())
   const [manualWaitingSlotIds, setManualWaitingSlotIds] = useState<ReadonlySet<string>>(new Set())
+  /** The clip edits among them (editRowClip), by row: the clip each row will have, for the row to
+   * draw until it lands. */
+  const [waitingClips, setWaitingClips] = useState<
+    ReadonlyMap<string, { to: DiscoverRowClip | undefined }>
+  >(new Map())
   /** THE ONLY WAY manualChangesRef IS WRITTEN -- same deferral and reason
    * as setRadioLedChange. */
   function setManualChanges(next: typeof manualChangesRef.current): void {
     manualChangesRef.current = next
     const ids = new Set(next.keys())
-    void Promise.resolve().then(() => setManualWaitingSlotIds(ids))
+    const clips = new Map<string, { to: DiscoverRowClip | undefined }>()
+    for (const [id, m] of next) if (m.pick.clip !== undefined) clips.set(id, m.pick.clip)
+    void Promise.resolve().then(() => {
+      setManualWaitingSlotIds(ids)
+      // unchanged (and no render of its own) while no clip edit waits
+      setWaitingClips((prev) => (prev.size === 0 && clips.size === 0 ? prev : clips))
+    })
   }
   // --- the scheduled swap (2026-09-29) ---
   //
@@ -14053,11 +14052,12 @@ export function DiscoverPanel({
   const radioReadoutRows = new Map(
     (radioOn && radioReadoutNow !== null ? radioReadoutNow.rows : []).map((r) => [r.rowId, r])
   )
+  // A row with a clip is left out of folding (buildAndPushPreview's stemClips): no label on it.
+  const clippedRowIds = new Set(slots.filter((s) => s.clip !== undefined).map((s) => s.id))
   const radioFoldReadouts = new Map(
-    (radioFoldStatusNow?.rows ?? []).map((r) => [
-      r.rowId,
-      radioFoldRowLabel(r.cycleBeats, previewLoopBars * 4)
-    ])
+    (radioFoldStatusNow?.rows ?? [])
+      .filter((r) => !clippedRowIds.has(r.rowId))
+      .map((r) => [r.rowId, radioFoldRowLabel(r.cycleBeats, previewLoopBars * 4)])
   )
 
   // What the radio view draws (spec 2026-10-05-radio-simple-view-design): the strip model's
@@ -14925,10 +14925,8 @@ export function DiscoverPanel({
               onToggleReplaceSoon={() => toggleSlotReplaceSoon(slot.id)}
               onRemove={() => removeSlot(slot.id)}
               onDuplicate={(immediate) => duplicateSlot(slot.id, immediate)}
-              onClipStartHere={(bars, immediate) =>
-                editRowClip(slot.id, (clip, frame) => slipClip(clip, -bars, frame), immediate)
-              }
-              onClipReset={(immediate) => editRowClip(slot.id, () => undefined, immediate)}
+              onClipEdit={(clip, immediate) => editRowClip(slot.id, clip, immediate)}
+              clipWaiting={waitingClips.get(slot.id) ?? null}
               padSave={
                 armedPad === null || slot.candidate === null
                   ? null
