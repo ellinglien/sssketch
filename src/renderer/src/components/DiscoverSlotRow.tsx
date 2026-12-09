@@ -677,6 +677,11 @@ export function DiscoverSlotRow({
   const [clipGuidePct, setClipGuidePct] = useState<number | null>(null)
   const [clipMark, setClipMark] = useState<{ pct: number; from: number | undefined } | null>(null)
   const clipAnchor = slot.clip?.anchorBars
+  // Shift held with the pointer on the waveform is the start-point mode: the waveform is outlined
+  // and the guide shows at once, before the pointer moves.
+  const clipHoverRef = useRef<{ x: number; el: HTMLButtonElement } | null>(null)
+  const [clipHovered, setClipHovered] = useState(false)
+  const [clipMode, setClipMode] = useState(false)
   // held only while the row still has the clip it was clicked under
   const clipMarkPct = clipMark && clipMark.from === clipAnchor ? clipMark.pct : null
   const nearbyButtonRef = useRef<HTMLButtonElement>(null)
@@ -856,19 +861,41 @@ export function DiscoverSlotRow({
   /** TEMPORARY (row clips, stage 1): shift-click is "start here", shift-double-click resets. The
    * window shows the loop several times over, so the click is wrapped into one lap. */
   /** The pointer's place in the waveform's window, snapped to the beat, in bars and percent. */
-  function clipPointAt(
-    e: React.MouseEvent<HTMLButtonElement>
-  ): { bars: number; pct: number } | null {
+  function clipPointAt(x: number, el: HTMLButtonElement): { bars: number; pct: number } | null {
     if (!resolvedStem) return null
-    const rect = e.currentTarget.getBoundingClientRect()
+    const rect = el.getBoundingClientRect()
     if (!(rect.width > 0) || !(maxBarLength > 0)) return null
     const { windowBars } = discoverWindowLayout({
       stemBars: resolvedStem.barLength,
       loopBars: maxBarLength
     })
-    const bars = snapToBeat(((e.clientX - rect.left) / rect.width) * windowBars)
+    const bars = snapToBeat(((x - rect.left) / rect.width) * windowBars)
     return { bars, pct: (bars / windowBars) * 100 }
   }
+
+  /** The mode and its guide, from whether shift is down and where the pointer last was. */
+  function setClipModeFor(shift: boolean): void {
+    const at = clipHoverRef.current
+    const pct = shift && at ? (clipPointAt(at.x, at.el)?.pct ?? null) : null
+    setClipMode(shift && pct !== null)
+    setClipGuidePct(pct)
+  }
+  const setClipModeRef = useRef(setClipModeFor)
+  useEffect(() => {
+    setClipModeRef.current = setClipModeFor
+  })
+  useEffect(() => {
+    if (!clipHovered) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Shift') setClipModeRef.current(e.type === 'keydown')
+    }
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('keyup', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keyup', onKey)
+    }
+  }, [clipHovered])
 
   function handleClipClick(e: React.MouseEvent<HTMLButtonElement>): void {
     if (!e.shiftKey || !resolvedStem) return
@@ -877,7 +904,7 @@ export function DiscoverSlotRow({
       onClipReset?.(e.metaKey)
       return
     }
-    const at = clipPointAt(e)
+    const at = clipPointAt(e.clientX, e.currentTarget)
     if (!at) return
     // a click on the start it already has changes nothing, so nothing waits
     setClipMark(at.bars % maxBarLength === 0 ? null : { pct: at.pct, from: clipAnchor })
@@ -885,8 +912,16 @@ export function DiscoverSlotRow({
   }
 
   function handleClipHover(e: React.MouseEvent<HTMLButtonElement>): void {
-    const pct = e.shiftKey ? (clipPointAt(e)?.pct ?? null) : null
-    if (pct !== clipGuidePct) setClipGuidePct(pct)
+    clipHoverRef.current = { x: e.clientX, el: e.currentTarget }
+    if (!clipHovered) setClipHovered(true)
+    if (e.shiftKey || clipMode) setClipModeFor(e.shiftKey)
+  }
+
+  function handleClipLeave(): void {
+    clipHoverRef.current = null
+    setClipHovered(false)
+    setClipMode(false)
+    setClipGuidePct(null)
   }
 
   // Reports the effective resolved stem up to DiscoverPanel every time it
@@ -1220,7 +1255,8 @@ export function DiscoverSlotRow({
           onMouseDown={handleGainDragStart}
           onClick={handleClipClick}
           onMouseMove={handleClipHover}
-          onMouseLeave={() => setClipGuidePct(null)}
+          onMouseEnter={handleClipHover}
+          onMouseLeave={handleClipLeave}
           aria-label="drag to adjust volume"
           // Direct request, 2026-09-20: "date could be a tooltip on
           // hover.. in discovery and in arranger or sketch" --
@@ -1259,7 +1295,10 @@ export function DiscoverSlotRow({
             background: 'transparent',
             border: 'none',
             overflow: 'hidden',
-            cursor: 'ns-resize',
+            cursor: clipMode ? 'crosshair' : 'ns-resize',
+            // the start-point mode (shift): the waveform it will act on
+            outline: clipMode ? '1px solid var(--ra-text)' : 'none',
+            outlineOffset: -1,
             // Same 2026-09-21 report as `working` above -- a slot that
             // already has a stem keeps showing it while a reroll
             // searches, so the waveform itself breathes until the new
