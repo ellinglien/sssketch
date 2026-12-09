@@ -3,6 +3,9 @@ import {
   MIN_CLIP_BARS,
   clampClip,
   clipEngineFields,
+  clipGrabAt,
+  dragClip,
+  moveOrSlipClip,
   cropClipIn,
   cropClipOut,
   moveClip,
@@ -272,5 +275,144 @@ describe('sameClip', () => {
         { anchorBars: 1, inBars: 0, outBars: null }
       )
     ).toBe(true)
+  })
+})
+
+describe('moveOrSlipClip', () => {
+  it('moves a cropped clip, edges and audio together', () => {
+    expect(moveOrSlipClip({ anchorBars: 0, inBars: 1, outBars: 5 }, 2, frame)).toEqual({
+      anchorBars: 2,
+      inBars: 3,
+      outBars: 7
+    })
+  })
+
+  it('a clip that fills the loop has nowhere to move: it slips by the same distance', () => {
+    expect(moveOrSlipClip(undefined, 1, frame)).toEqual({ anchorBars: 1, inBars: 0, outBars: null })
+    expect(moveOrSlipClip({ anchorBars: 1, inBars: 0, outBars: null }, -2, frame)).toEqual({
+      anchorBars: 3,
+      inBars: 0,
+      outBars: null
+    })
+  })
+})
+
+describe('clipGrabAt', () => {
+  const clip: DiscoverRowClip = { anchorBars: 0, inBars: 2, outBars: 6 }
+
+  it('near an edge it is that edge, in whichever lap of the window', () => {
+    expect(clipGrabAt(clip, 2.1, 0.2, frame)).toEqual({ kind: 'in', lapStartBars: 0 })
+    expect(clipGrabAt(clip, 5.9, 0.2, frame)).toEqual({ kind: 'out', lapStartBars: 0 })
+    expect(clipGrabAt(clip, 9.9, 0.2, frame)).toEqual({ kind: 'in', lapStartBars: 8 })
+    expect(clipGrabAt(clip, 22.1, 0.2, frame)).toEqual({ kind: 'out', lapStartBars: 16 })
+  })
+
+  it('anywhere else it is a move', () => {
+    expect(clipGrabAt(clip, 4, 0.2, frame).kind).toBe('move')
+    expect(clipGrabAt(clip, 7, 0.2, frame).kind).toBe('move')
+  })
+
+  it('where one lap ends and the next begins, the side the pointer is on decides', () => {
+    // untouched: the loop top is the right edge of one lap and the left edge of the next
+    expect(clipGrabAt(undefined, 7.9, 0.2, frame)).toEqual({ kind: 'out', lapStartBars: 0 })
+    expect(clipGrabAt(undefined, 8.1, 0.2, frame)).toEqual({ kind: 'in', lapStartBars: 8 })
+    expect(clipGrabAt(undefined, 0.1, 0.2, frame)).toEqual({ kind: 'in', lapStartBars: 0 })
+  })
+
+  it('the nearer edge wins when two are in reach', () => {
+    const short: DiscoverRowClip = { anchorBars: 0, inBars: 2, outBars: 2.25 }
+    expect(clipGrabAt(short, 2.05, 0.5, frame).kind).toBe('in')
+    expect(clipGrabAt(short, 2.2, 0.5, frame).kind).toBe('out')
+  })
+})
+
+describe('dragClip', () => {
+  it('an edge follows the pointer within its own lap, clamped, at least a beat long', () => {
+    const grabIn = { kind: 'in' as const, lapStartBars: 8 }
+    expect(dragClip(undefined, grabIn, 8, 9.5, frame)).toEqual({
+      anchorBars: 0,
+      inBars: 1.5,
+      outBars: null
+    })
+    expect(dragClip({ anchorBars: 0, inBars: 2, outBars: 6 }, grabIn, 10, 7, frame)).toEqual({
+      anchorBars: 0,
+      inBars: 0,
+      outBars: 6
+    })
+    const grabOut = { kind: 'out' as const, lapStartBars: 0 }
+    expect(dragClip({ anchorBars: 0, inBars: 2, outBars: 6 }, grabOut, 6, 1, frame)).toEqual({
+      anchorBars: 0,
+      inBars: 2,
+      outBars: 2.25
+    })
+    expect(MIN_CLIP_BARS).toBe(0.25)
+  })
+
+  it('a move goes by the distance dragged', () => {
+    const grab = { kind: 'move' as const, lapStartBars: 0 }
+    expect(dragClip({ anchorBars: 0, inBars: 2, outBars: 6 }, grab, 4, 3, frame)).toEqual({
+      anchorBars: 3,
+      inBars: 1,
+      outBars: 5
+    })
+    expect(dragClip(undefined, grab, 4, 5, frame)).toEqual({
+      anchorBars: 1,
+      inBars: 0,
+      outBars: null
+    })
+  })
+
+  it('the re-one recipe by drags is a pure rotation', () => {
+    const f = { stemBars: 8, loopBars: 8 }
+    const leadIn = 1.25
+    const grab = 0.1
+    // crop the lead-in off the left
+    let clip = dragClip(undefined, clipGrabAt(undefined, 0.02, grab, f), 0, leadIn, f)
+    expect(clip).toEqual({ anchorBars: 0, inBars: leadIn, outBars: null })
+    // move the clip to the loop's start
+    const body = clipGrabAt(clip, 4, grab, f)
+    expect(body.kind).toBe('move')
+    clip = dragClip(clip, body, 4, 4 - leadIn, f)
+    expect(clip).toEqual({ anchorBars: 8 - leadIn, inBars: 0, outBars: 8 - leadIn })
+    // extend the right edge to the loop's end
+    const edge = clipGrabAt(clip, 8 - leadIn - 0.05, grab, f)
+    expect(edge.kind).toBe('out')
+    clip = dragClip(clip, edge, 8 - leadIn, 8, f)
+    expect(sameClip(clip, slipClip(undefined, -leadIn, f))).toBe(true)
+    const fields = clipEngineFields(clip, f)
+    for (let x = 0; x < f.loopBars; x += 0.25) {
+      expect(heardAt(fields, x, f)).toBeCloseTo((x + leadIn) % f.stemBars, 9)
+    }
+  })
+
+  it('whatever drags make, the engine plays it bar for bar', () => {
+    const move = { kind: 'move' as const, lapStartBars: 0 }
+    const out = { kind: 'out' as const, lapStartBars: 0 }
+    const inn = { kind: 'in' as const, lapStartBars: 0 }
+    for (const f of [frame, { stemBars: 8, loopBars: 8 }, { stemBars: 1.5, loopBars: 8 }]) {
+      let clip: DiscoverRowClip | undefined = undefined
+      clip = dragClip(clip, out, 8, 5, f) // crop the right
+      expectEngineMatches(clip, f)
+      clip = dragClip(clip, inn, 0, 1, f) // crop the left
+      expectEngineMatches(clip, f)
+      clip = dragClip(clip, move, 2, 4.5, f) // move right: the anchor follows
+      expectEngineMatches(clip, f)
+      clip = dragClip(clip, move, 4, 0, f) // and hard left, stopped at the loop's start
+      expectEngineMatches(clip, f)
+      clip = dragClip(clip, inn, 0, 3.75, f) // down to one beat
+      expectEngineMatches(clip, f)
+    }
+    // a window that ends before the anchor, reached by hand: crop the right, then slip
+    const early = slipClip(dragClip(undefined, out, 8, 2, frame), 3, frame)
+    expect(early).toEqual({ anchorBars: 3, inBars: 0, outBars: 2 })
+    expect(clipEngineFields(early, frame)?.muteRegion).toEqual({ startBar: 2, endBar: 3 })
+    expectEngineMatches(early, frame)
+    // and by a move: a clip cropped short on the left, moved so its stem start lands past it
+    const moved = dragClip({ anchorBars: 3, inBars: 2, outBars: 3 }, move, 2, 0, frame)
+    expect(moved).toEqual({ anchorBars: 1, inBars: 0, outBars: 1 })
+    expectEngineMatches(moved, frame)
+    const before = dragClip({ anchorBars: 3.5, inBars: 2, outBars: 3 }, move, 2, 0, frame)
+    expect(clipEngineFields(before, frame)?.muteRegion).toEqual({ startBar: 1, endBar: 1.5 })
+    expectEngineMatches(before, frame)
   })
 })

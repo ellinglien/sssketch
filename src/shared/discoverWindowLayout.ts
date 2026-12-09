@@ -32,19 +32,30 @@ export interface DiscoverWindowLayout {
    * maskPositionPct. 0 or negative: the repeat that straddles the left edge starts that far
    * before it. 0 for a row with no slip. */
   tileOffsetPct: number
+  /** A cropped clip: the stretches of the window the row is heard in, one per lap of the loop.
+   * null when nothing is cropped (the whole window). */
+  audiblePcts: { fromPct: number; toPct: number }[] | null
+  /** The clip's left and right edge in every lap of the window (the loop tops, uncropped). */
+  inEdgePcts: number[]
+  outEdgePcts: number[]
 }
 
 export function discoverWindowLayout({
   stemBars,
   loopBars,
   minWindowBars = DISCOVER_WINDOW_BARS,
-  anchorBars = 0
+  anchorBars = 0,
+  inBars = 0,
+  outBars = null
 }: {
   stemBars: number
   loopBars: number
   minWindowBars?: number
   /** Where the stem's own bar 0 sits (discoverRowClip's anchor). Absent or 0: the left edge. */
   anchorBars?: number
+  /** The clip's edges in loop bars (discoverRowClip, clamped). Absent: the whole loop. */
+  inBars?: number
+  outBars?: number | null
 }): DiscoverWindowLayout {
   const stem = stemBars > 0 ? stemBars : loopBars > 0 ? loopBars : 1
   const loop = loopBars > 0 ? loopBars : stem
@@ -68,14 +79,31 @@ export function discoverWindowLayout({
     anchor === 0
       ? tiles.slice(1).map((t) => t.leftPct)
       : tiles.map((_, i) => pct(anchor + i * tileBars)).filter((p) => p < 100 - EPS)
-  const restartLinePcts = starts.filter((p) => !loopTopLinePcts.some((q) => Math.abs(q - p) < 1e-6))
+  const out = outBars ?? loop
+  const cropped = inBars > EPS || out < loop - EPS
+  const laps: number[] = []
+  for (let i = 0; i * loop < windowBars - EPS; i++) laps.push(i * loop)
+  const audiblePcts = cropped
+    ? laps
+        .map((lap) => ({ fromPct: pct(lap + inBars), toPct: Math.min(100, pct(lap + out)) }))
+        .filter((a) => a.toPct > a.fromPct)
+    : null
+  const restartLinePcts = starts.filter(
+    (p) =>
+      !loopTopLinePcts.some((q) => Math.abs(q - p) < 1e-6) &&
+      // no restart line in a cropped clip's silence, or on its edges
+      (audiblePcts === null || audiblePcts.some((a) => p > a.fromPct + 1e-6 && p < a.toPct - 1e-6))
+  )
 
   return {
     windowBars,
     tiles,
     restartLinePcts,
     loopTopLinePcts,
-    tileOffsetPct: anchor === 0 ? 0 : -pct(tileBars - anchor)
+    tileOffsetPct: anchor === 0 ? 0 : -pct(tileBars - anchor),
+    audiblePcts,
+    inEdgePcts: laps.map((lap) => pct(lap + inBars)).filter((p) => p < 100 - EPS),
+    outEdgePcts: laps.map((lap) => pct(lap + out)).filter((p) => p <= 100 + EPS)
   }
 }
 

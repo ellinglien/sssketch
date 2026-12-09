@@ -82,6 +82,42 @@ describe('a slipped stem (anchorBars)', () => {
   })
 })
 
+describe('a cropped clip (inBars, outBars)', () => {
+  const pc = (bars: number): number => (bars / 32) * 100
+
+  it('untouched: everything is heard, and the edges are the loop tops', () => {
+    const layout = discoverWindowLayout({ stemBars: 4, loopBars: 8 })
+    expect(layout.audiblePcts).toBeNull()
+    expect(layout.inEdgePcts).toEqual([0, 8, 16, 24].map(pc))
+    expect(layout.outEdgePcts).toEqual([8, 16, 24, 32].map(pc))
+  })
+
+  it('heard only between the edges, in every lap of the window', () => {
+    const layout = discoverWindowLayout({ stemBars: 4, loopBars: 8, inBars: 2, outBars: 6 })
+    expect(layout.audiblePcts).toEqual(
+      [0, 8, 16, 24].map((lap) => ({ fromPct: pc(lap + 2), toPct: pc(lap + 6) }))
+    )
+    expect(layout.inEdgePcts).toEqual([2, 10, 18, 26].map(pc))
+    expect(layout.outEdgePcts).toEqual([6, 14, 22, 30].map(pc))
+    // a restart line in the silence is not drawn: the stem restarts at 4, 12, 20, 28
+    expect(layout.restartLinePcts).toEqual([4, 12, 20, 28].map(pc))
+    const left = discoverWindowLayout({ stemBars: 4, loopBars: 8, inBars: 5, outBars: null })
+    expect(left.restartLinePcts).toEqual([])
+    expect(left.audiblePcts?.[0]).toEqual({ fromPct: pc(5), toPct: pc(8) })
+  })
+
+  it('the last lap is cut off by the window', () => {
+    const layout = discoverWindowLayout({ stemBars: 12, loopBars: 12, inBars: 1, outBars: 11 })
+    expect(layout.audiblePcts).toEqual([
+      { fromPct: pc(1), toPct: pc(11) },
+      { fromPct: pc(13), toPct: pc(23) },
+      { fromPct: pc(25), toPct: 100 }
+    ])
+    expect(layout.inEdgePcts).toEqual([1, 13, 25].map(pc))
+    expect(layout.outEdgePcts).toEqual([11, 23].map(pc))
+  })
+})
+
 describe('discoverSweepPct', () => {
   it('sweeps an 8-bar loop across four laps of a 32-bar window, then comes back', () => {
     expect(discoverSweepPct(0, 0, 8, 32)).toBe(0)

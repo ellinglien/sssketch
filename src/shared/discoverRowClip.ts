@@ -24,8 +24,8 @@ export interface ClipFrame {
   loopBars: number
 }
 
-/** The shortest a clip can be cropped to: Endlesss's own grain, a sixteenth of a bar. */
-export const MIN_CLIP_BARS = 1 / 16
+/** The shortest a clip can be cropped to: one beat. */
+export const MIN_CLIP_BARS = 1 / 4
 
 const EPS = 1e-9
 
@@ -105,6 +105,69 @@ export function cropClipOut(
 ): DiscoverRowClip | undefined {
   const c = clampClip(clip, frame) ?? UNTOUCHED
   return clampClip({ ...c, outBars: Math.max(outBars, c.inBars + MIN_CLIP_BARS) }, frame)
+}
+
+/** A move by drag. A clip that fills the whole loop has nowhere to move, so there it is a slip
+ * by the same distance. */
+export function moveOrSlipClip(
+  clip: DiscoverRowClip | undefined,
+  deltaBars: number,
+  frame: ClipFrame
+): DiscoverRowClip | undefined {
+  const c = clampClip(clip, frame)
+  return c === undefined || (c.inBars === 0 && c.outBars === null)
+    ? slipClip(c, deltaBars, frame)
+    : moveClip(c, deltaBars, frame)
+}
+
+/** What a drag that starts at a point of the row's window takes hold of: an edge, or the clip.
+ * The window shows the loop several laps over; `lapStartBars` is where the lap whose edge was
+ * taken starts in the window, so the edge follows the pointer inside that lap. */
+export interface ClipGrab {
+  kind: 'in' | 'out' | 'move'
+  lapStartBars: number
+}
+
+/** `atBars` is the pointer in window bars (not snapped), `grabBars` how near an edge counts. The
+ * nearer edge wins. Where a lap's right edge meets the next lap's left (a clip that reaches both
+ * ends of the loop), the side the pointer is on decides. */
+export function clipGrabAt(
+  clip: DiscoverRowClip | undefined,
+  atBars: number,
+  grabBars: number,
+  frame: ClipFrame
+): ClipGrab {
+  const c = clampClip(clip, frame) ?? UNTOUCHED
+  const loop = frame.loopBars
+  const lap = loop > 0 ? Math.floor(atBars / loop) : 0
+  let best: { grab: ClipGrab; dist: number; edge: number } | null = null
+  for (let k = Math.max(0, lap - 1); k <= lap + 1 && loop > 0; k++) {
+    for (const kind of ['in', 'out'] as const) {
+      const edge = k * loop + (kind === 'in' ? c.inBars : (c.outBars ?? loop))
+      const dist = Math.abs(atBars - edge)
+      if (dist > grabBars) continue
+      const tie = best !== null && Math.abs(dist - best.dist) < EPS
+      // a tie: left of the meeting point is the clip that ends there, right the one that starts
+      if (best === null || (tie ? (kind === 'out') === atBars < edge : dist < best.dist)) {
+        best = { grab: { kind, lapStartBars: k * loop }, dist, edge }
+      }
+    }
+  }
+  return best?.grab ?? { kind: 'move', lapStartBars: Math.max(0, lap) * loop }
+}
+
+/** The clip a drag makes: from `fromBars` to `toBars` in window bars (snap them first). An edge
+ * goes to the pointer, the clip moves by the distance. */
+export function dragClip(
+  clip: DiscoverRowClip | undefined,
+  grab: ClipGrab,
+  fromBars: number,
+  toBars: number,
+  frame: ClipFrame
+): DiscoverRowClip | undefined {
+  if (grab.kind === 'in') return cropClipIn(clip, toBars - grab.lapStartBars, frame)
+  if (grab.kind === 'out') return cropClipOut(clip, toBars - grab.lapStartBars, frame)
+  return moveOrSlipClip(clip, toBars - fromBars, frame)
 }
 
 /** The clip as the engine's per-stem values (buildEngineProject's `stemClips`), or undefined for
