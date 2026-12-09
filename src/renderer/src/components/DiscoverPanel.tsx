@@ -266,6 +266,13 @@ import {
 } from '../state/StoreContext'
 import { resolvedPlayedBarsFromFields } from '../state/selectors'
 import { discoverSweepPct, discoverWindowLayout } from '@shared/discoverWindowLayout'
+import {
+  clipEngineFields,
+  sameClip,
+  slipClip,
+  type ClipFrame,
+  type DiscoverRowClip
+} from '@shared/discoverRowClip'
 import { discoverBreath } from '@shared/discoverBreath'
 import {
   blockedActions,
@@ -326,7 +333,11 @@ import {
 } from '@shared/remoteState'
 import { type ProjectRef, stemKey } from '@shared/types'
 import type { DiscoverCandidate } from '../../../main/discoverCandidates'
-import { buildEngineProject, withoutDubThrows } from '@shared/buildEngineProject'
+import {
+  buildEngineProject,
+  withoutDubThrows,
+  type EngineStemClip
+} from '@shared/buildEngineProject'
 import {
   createRadioFold,
   radioFoldBarCompanions,
@@ -598,6 +609,11 @@ export interface DiscoverSlot {
    * the universal `state.vol[key] ?? 1` read convention used everywhere
    * else in this codebase. */
   gain: number
+  /** The row's stem as a clip in the loop (@shared/discoverRowClip): slipped, cropped or
+   * extended. Absent: untouched, the stem from the loop's start to its end. It is the ROW's: a
+   * new stem on the row takes it, clamped to that stem and the loop where it is used
+   * (clipEngineFields), never rewritten by a stem passing through. */
+  clip?: DiscoverRowClip
   /** The row's level relative to its stem's arrival gain (@shared/stemLevel LevelledRow), not
    * clamped: what carries a gain set by hand from stem to stem, a boost past the stem's arrival
    * gain included. Set by a gain drag and at each landing; absent, the gain implies it. Slot
@@ -629,6 +645,10 @@ interface SlotPick {
   /** The faves dial drew favourites-only and none fit, so this is a normal pick
    * (@shared/discoverFaves). Logged; the web radio's readout shows it as `no fave fits`. */
   favesFallback?: true
+  /** Not a pick at all: an edit of the row's clip (editRowClip) riding the manual queue so it
+   * lands on a bar line. `candidate` is the stem the row already plays; `to` is the clip the row
+   * takes at the landing (undefined: untouched). commitSlotPick sets the clip and nothing else. */
+  clip?: { to: DiscoverRowClip | undefined }
 }
 
 /** A row riding radio's armed pick (the pace slider's rows per change, from 70; see
@@ -831,6 +851,9 @@ interface RadioStageRequest {
    * (foldCarry). The build names them for their incoming stems (radioFoldCycleRows' `carried`),
    * so the engine's running cycle plays on with the new stem. */
   carried?: string[]
+  /** Rows whose clip changes at this landing (a queued clip edit), with the clip each will have
+   * (undefined: untouched). Every other row is staged with the clip it has. */
+  clips?: ReadonlyMap<string, DiscoverRowClip | undefined>
   label: string
   atPos: number
   loopBars: number
@@ -2675,6 +2698,19 @@ export function DiscoverPanel({
       : !stage || stage.atBars !== undefined
         ? radioFoldNowRef.current
         : radioFoldNextRef.current
+    // ROW CLIPS (@shared/discoverRowClip): each member's clip as the engine's per-stem values,
+    // clamped to the stem it plays in THIS project and to this project's loop, so a staged
+    // project carries the clip its row will have (stage.clips for an edit landing with it, the
+    // row's own otherwise). An untouched row is not in the map and is built as it always was.
+    const stemClips = new Map<string, EngineStemClip>()
+    members.forEach((m, i) => {
+      if (maxBarLength === undefined) return
+      const clip = stage?.clips?.has(m.id)
+        ? stage.clips.get(m.id)
+        : slotsRef.current.find((s) => s.id === m.id)?.clip
+      const fields = clipEngineFields(clip, { stemBars: m.stem.barLength, loopBars: maxBarLength })
+      if (fields) stemClips.set(stemKey(rifff.groupId, i + 1), fields)
+    })
     const stemCycleRows = new Map<string, string>()
     const foldDubSends = new Map<string, AutomationPoint[]>()
     if (foldOn) {
@@ -2698,7 +2734,8 @@ export function DiscoverPanel({
       const ownSend = masterSendRef.current / 100
       members.forEach((m, i) => {
         const key = stemKey(rifff.groupId, i + 1)
-        if (named.has(m.id)) stemCycleRows.set(key, m.id)
+        // a row with a clip is left out of folding: a folded row plays no window
+        if (named.has(m.id) && !stemClips.has(key)) stemCycleRows.set(key, m.id)
         const filtered =
           stemFilters[key] !== undefined || (stemAutomation[key]?.filterCutoff ?? []).length > 0
         if (m.id === clashRow && !filtered) {
@@ -2866,7 +2903,7 @@ export function DiscoverPanel({
         resolveStretchedForPlayback,
         pluginCatalog,
         undefined,
-        { stemPans, stemPumpRoles, dubThrows: dubSent, stemCycleRows }
+        { stemPans, stemPumpRoles, dubThrows: dubSent, stemCycleRows, stemClips }
       )
       radioTraceMark('built') // TEMP
       if (unmountedRef.current || previewSyncGenerationRef.current !== myGeneration) return
@@ -3247,6 +3284,74 @@ export function DiscoverPanel({
     // syncPreviewToEngine: see the bpm effect above; only a sound change should resync.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sound])
+
+  // ROW CLIPS, stage 1 (spec 2026-12-09-discover-row-clips-design). A row's clip changed -- an
+  // edit committed, a queued one landed, an undo or a redo -- so the engine gets the project
+  // again. One effect for every route, keyed on the clips alone: with no clip on any row the key
+  // never changes and this never runs. After the slotsRef effect above, so the build reads the
+  // rows as they now are.
+  const clipSignature = slots
+    .map((s) =>
+      s.clip ? `${s.id}:${s.clip.anchorBars},${s.clip.inBars},${s.clip.outBars ?? 'end'}` : null
+    )
+    .filter((x) => x !== null)
+    .join('|')
+  useEffect(() => {
+    if (!previewLoadedRef.current) return
+    scheduleSyncPreviewToEngine(previewingSlotIdsRef.current)
+    // scheduleSyncPreviewToEngine is a fresh closure every render; only a clip should resync.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clipSignature])
+
+  function commitRowClip(id: string, clip: DiscoverRowClip | undefined): void {
+    setSlots((prev) => prev.map((s) => (s.id === id ? { ...s, clip } : s)))
+  }
+
+  /** One edit of a row's clip: one undo step. While radio plays and the row is in the mix it is
+   * one of the user's manual changes and lands on the next bar line (queueManualChange, carrying
+   * the row's own stem again and the clip it will have); with Cmd, with radio off or on a row out
+   * of the mix, at once. An edit made while another waits replaces it. A stem change (or a
+   * hook's or the arc's landing) waiting on the row wins, as it does over any second click. */
+  function editRowClip(
+    id: string,
+    edit: (clip: DiscoverRowClip | undefined, frame: ClipFrame) => DiscoverRowClip | undefined,
+    immediate: boolean
+  ): void {
+    const slot = slotsRef.current.find((s) => s.id === id)
+    const stem = resolvedStemsRef.current.get(id)
+    const lengths = resolvedBarLengthsRef.current
+    if (!slot || !stem || lengths.size === 0) return
+    const waiting = manualChangesRef.current.get(id)
+    if (waiting !== undefined && waiting.pick.clip === undefined) return
+    // From the clip the row HAS, which is the one its waveform draws, not from one still waiting.
+    const to = edit(slot.clip, {
+      stemBars: stem.barLength,
+      loopBars: Math.max(...lengths.values())
+    })
+    if (waiting?.pick.clip !== undefined) {
+      if (sameClip(to, waiting.pick.clip.to)) return
+      withdrawManualChange(id, 'clip-edit-replaced')
+    }
+    if (sameClip(to, slot.clip)) return
+    pushUndoSnapshot()
+    if (radioOnRef.current && !immediate && previewingSlotIdsRef.current.has(id)) {
+      queueManualChange(
+        id,
+        {
+          candidate: resolvedCandidatesRef.current.get(id) ?? null,
+          barUsed: null,
+          barRequested: 0,
+          unranked: true,
+          clip: { to }
+        },
+        false,
+        undoSequence.latest(),
+        false,
+        { kind: 'cut', beats: 4 },
+        { stem }
+      )
+    } else commitRowClip(id, to)
+  }
 
   // Live-updates a slot's own committed gain -- both in `slots` state (so
   // the volume slider itself, and "plunk in arranger" later, read the
@@ -4550,6 +4655,7 @@ export function DiscoverPanel({
     for (const [slotId, m] of manualChangesRef.current) {
       if (
         m.stem !== null &&
+        m.pick.clip === undefined && // a clip edit changes no stem
         m.hook !== 'exit' &&
         // the breakdown's rests are not changes (spec 5.1): a decided breakdown counts no rows
         m.arc !== 'rest' &&
@@ -7282,6 +7388,8 @@ export function DiscoverPanel({
     const manualIncoming = new Map<string, DiscoverCandidate | null>()
     // A hook's resting exit changes no stem: its row leaves the staged mix (plan Task 11).
     const leaving: string[] = []
+    // The clip edits in the stage: the clip each row will have (editRowClip).
+    const stagedClips = new Map<string, DiscoverRowClip | undefined>()
     if (stagedManual !== null) {
       for (const [slotId, m] of stagedManual) {
         if (m.stem !== null && (barIds === null || barIds.has(slotId))) {
@@ -7289,6 +7397,7 @@ export function DiscoverPanel({
           else {
             readyManual.set(slotId, { stem: m.stem, joining: m.joining, arrival: m.arrival })
             manualIncoming.set(slotId, m.pick.candidate)
+            if (m.pick.clip !== undefined) stagedClips.set(slotId, m.pick.clip.to)
           }
           stagedEntries.set(slotId, m)
         }
@@ -7350,6 +7459,7 @@ export function DiscoverPanel({
       incoming,
       joining: merged.joining,
       ...(leaving.length > 0 && { leaving }),
+      ...(stagedClips.size > 0 && { clips: stagedClips }),
       gestures: merged.arrivals.map((a) => ({
         kind: a.kind,
         slotId: a.slotId,
@@ -7473,6 +7583,7 @@ export function DiscoverPanel({
     const waiting: (DiscoverCandidate | null)[] = [...artistBatchPicksRef.current.values()]
     for (const change of manualChangesRef.current.values()) {
       if (change.hook !== undefined || change.arc !== undefined) continue
+      if (change.pick.clip !== undefined) continue // a clip edit: no stem is turning over
       waiting.push(change.pick.candidate)
     }
     return pendingArtistTurns(waiting, selection)
@@ -7993,6 +8104,13 @@ export function DiscoverPanel({
         let skipLanded: string | null = null
         for (const [slotId, change] of landingReady) {
           if (!slotsRef.current.some((s) => s.id === slotId)) continue // removed meanwhile
+          // A clip edit (editRowClip): the row keeps its stem and takes the clip the stage
+          // carried. No stem changed, so nothing below applies (and no resolve would ever lift a
+          // sync hold); the clip effect's push puts the committed row on the wire.
+          if (change.pick.clip !== undefined) {
+            commitRowClip(slotId, change.pick.clip.to)
+            continue
+          }
           // A hook's resting exit: no stem changes -- the row leaves the mix here (the stage left
           // it out; without one, this push takes it out, after the line) and rests until its
           // hook's return joins it again. Not a change of the row: nothing committed.
@@ -10553,6 +10671,12 @@ export function DiscoverPanel({
    * for itself (rerollSlot pushes one, rerollAll pushes one for the whole
    * batch, radio pushes none; see the spec's 3.4). */
   function commitSlotPick(id: string, pick: SlotPick, hookLanding = false): void {
+    // A clip edit that rode the manual queue (radio stopped or the panel closed while it waited):
+    // the row keeps its stem and takes the clip. Nothing else here is true of it.
+    if (pick.clip !== undefined) {
+      commitRowClip(id, pick.clip.to)
+      return
+    }
     // the row's age starts again (the radio readout)
     radioRowSinceRef.current.set(id, radioPlayRef.current.lap)
     // A landing of any kind, for the hooks' calm wait (radioLandingsInPhrase).
@@ -11267,7 +11391,8 @@ export function DiscoverPanel({
       ...(opts.arc !== undefined && { arc: opts.arc }),
       // The user's own change: no hook's or arc's landing, and none radio queued with its arrival
       // already chosen (the density arc's add, the intensity arc's join, a row coming back).
-      ...(arrival === null &&
+      // (a clip edit is the user's too: it brings its cut with it)
+      ...((arrival === null || pick.clip !== undefined) &&
         opts.hook === undefined &&
         opts.arc === undefined &&
         opts.rest !== true &&
@@ -14800,6 +14925,10 @@ export function DiscoverPanel({
               onToggleReplaceSoon={() => toggleSlotReplaceSoon(slot.id)}
               onRemove={() => removeSlot(slot.id)}
               onDuplicate={(immediate) => duplicateSlot(slot.id, immediate)}
+              onClipStartHere={(bars, immediate) =>
+                editRowClip(slot.id, (clip, frame) => slipClip(clip, -bars, frame), immediate)
+              }
+              onClipReset={(immediate) => editRowClip(slot.id, () => undefined, immediate)}
               padSave={
                 armedPad === null || slot.candidate === null
                   ? null

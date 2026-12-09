@@ -41,6 +41,7 @@ import {
 } from '@shared/discoverMatchMeter'
 import type { ArrangeRole } from '@shared/stemRole'
 import { discoverWindowLayout } from '@shared/discoverWindowLayout'
+import { clampClip, snapToBeat } from '@shared/discoverRowClip'
 import { rowKeyLabel } from '@shared/discoverKey'
 import { startPointerDrag } from './dragUtils'
 import { type Stem } from '@shared/types'
@@ -295,6 +296,8 @@ export function DiscoverSlotRow({
   onRemove,
   onDuplicate,
   padSave,
+  onClipStartHere,
+  onClipReset,
   onReroll,
   onRerollRandom,
   onTogglePreview,
@@ -411,6 +414,12 @@ export function DiscoverSlotRow({
   onDuplicate: (immediate: boolean) => void
   /** A pad is armed (HeldStemsStrip): the row offers itself, and a click saves its stem there. */
   padSave?: { label: string; onSave: () => void } | null
+  /** TEMPORARY (row clips, stage 1; the drag UI of stage 2 replaces it): shift-click on the
+   * waveform slips the stem so the clicked position plays at the loop's start (`loopBars`: the
+   * position in the loop, snapped to the beat). Shift-double-click resets the row's clip.
+   * `immediate` is Cmd held, as on onReroll. */
+  onClipStartHere?: (loopBars: number, immediate: boolean) => void
+  onClipReset?: (immediate: boolean) => void
   onReroll: (immediate: boolean) => void
   /** DiscoverPanel's own rerollRandomSlot -- bypasses confirmed/embedding/
    * instrument matching entirely, picking any stem from the user's own
@@ -816,6 +825,11 @@ export function DiscoverSlotRow({
   // dedicated "m" button only) -- a plain click here is now simply inert,
   // not a toggle.
   function handleGainDragStart(e: React.MouseEvent): void {
+    // shift is the clip's (handleClipClick): no level drag under a shift-click
+    if (e.shiftKey) {
+      e.preventDefault() // no text selection from the shift-click
+      return
+    }
     const startGain = slot.gain
     startPointerDrag(e, (_dx, deltaY) => {
       onGainChange(
@@ -829,6 +843,24 @@ export function DiscoverSlotRow({
         )
       )
     })
+  }
+
+  /** TEMPORARY (row clips, stage 1): shift-click is "start here", shift-double-click resets. The
+   * window shows the loop several times over, so the click is wrapped into one lap. */
+  function handleClipClick(e: React.MouseEvent<HTMLButtonElement>): void {
+    if (!e.shiftKey || !resolvedStem) return
+    if (e.detail >= 2) {
+      onClipReset?.(e.metaKey)
+      return
+    }
+    const rect = e.currentTarget.getBoundingClientRect()
+    if (!(rect.width > 0) || !(maxBarLength > 0)) return
+    const { windowBars } = discoverWindowLayout({
+      stemBars: resolvedStem.barLength,
+      loopBars: maxBarLength
+    })
+    const bars = ((e.clientX - rect.left) / rect.width) * windowBars
+    onClipStartHere?.(snapToBeat(bars % maxBarLength) % maxBarLength, e.metaKey)
   }
 
   // Reports the effective resolved stem up to DiscoverPanel every time it
@@ -1160,6 +1192,7 @@ export function DiscoverSlotRow({
         // playback directly.
         <button
           onMouseDown={handleGainDragStart}
+          onClick={handleClipClick}
           aria-label="drag to adjust volume"
           // Direct request, 2026-09-20: "date could be a tooltip on
           // hover.. in discovery and in arranger or sketch" --
@@ -1240,7 +1273,12 @@ export function DiscoverSlotRow({
             // one-shot is drawn at.
             const layout = discoverWindowLayout({
               stemBars: resolvedStem.barLength,
-              loopBars: maxBarLength
+              loopBars: maxBarLength,
+              // a slipped row draws rotated, as it is heard (a crop's silence is not drawn yet)
+              anchorBars: clampClip(slot.clip, {
+                stemBars: resolvedStem.barLength,
+                loopBars: maxBarLength
+              })?.anchorBars
             })
             const gainClipPct = (1 - slot.gain) * 100
             return (
@@ -1260,6 +1298,7 @@ export function DiscoverSlotRow({
                   path={resolvedStem.path}
                   color="var(--ra-text-4)"
                   tileWidthPct={layout.tiles[0]?.widthPct ?? 100}
+                  maskPositionPct={layout.tileOffsetPct}
                 />
                 {/* Full-color layer on top -- suppressed entirely while
                 muted (not currently in the preview mix), same "mute
@@ -1285,6 +1324,7 @@ export function DiscoverSlotRow({
                       path={resolvedStem.path}
                       color={stemColorVar(resolvedStem)}
                       tileWidthPct={layout.tiles[0]?.widthPct ?? 100}
+                      maskPositionPct={layout.tileOffsetPct}
                     />
                   </div>
                 )}
@@ -1297,6 +1337,7 @@ export function DiscoverSlotRow({
                         path={resolvedStem.path}
                         color={stemColorVar(resolvedStem)}
                         tileWidthPct={layout.tiles[0]?.widthPct ?? 100}
+                        maskPositionPct={layout.tileOffsetPct}
                       />
                     </div>
                   </div>

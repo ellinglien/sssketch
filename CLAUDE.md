@@ -380,6 +380,33 @@ On screen they are **pads**. The mouse's way to save: click a pad's number (`arm
 `DiscoverPanel.tsx`), then a row; while a pad is armed each row with a stem shows a full-row
 "save to pad N" button (`padSave`, `DiscoverSlotRow.tsx`). Escape or the number again cancels.
 
+### Discover row clips (stage 1 of 3)
+
+Spec `docs/superpowers/specs/2026-12-09-discover-row-clips-design.md`. A Discover row can carry a
+`clip` (`DiscoverSlot.clip`, `src/shared/discoverRowClip.ts`): `anchorBars`, `inBars`, `outBars`
+in loop bars (`outBars: null` is the loop's end). No clip is untouched, and such a row is built
+exactly as before.
+
+- **To the engine:** `clipEngineFields` gives `buildEngineProject`'s `stemClips` option (by stem
+  key), which replaces the riff's offset, left crop and played length for that stem. The toolkit's
+  `originBar` is not moved: Discover's curves stay anchored at the loop top. The engine reads a
+  negative `playedBars` as unset, so a window that ends before the anchor is played to the anchor
+  (`playedBars: 0`) with a mute region over the rest. No engine change.
+- **It is the row's:** the stored clip is never rewritten by a stem passing through. It is clamped
+  to the stem and loop where it is used (`buildAndPushPreview`, the row's drawing).
+- **Edits** go through `editRowClip` (`DiscoverPanel.tsx`): one undo step, and while radio plays a
+  manual change on the next bar line. It rides the queue as a `SlotPick` with `clip` set and the
+  row's own stem; the stage carries the clip (`RadioStageRequest.clips`), and `commitSlotPick`
+  sets only the clip for such a pick. Any new code that commits or counts queue entries as stem
+  changes must skip `pick.clip`.
+- **Resync:** one effect keyed on the rows' clips pushes the project after any change of one
+  (commit, landing, undo, redo).
+- **Fold mode:** a stem with a clip is left out of `stemCycleRows`.
+- **Temporary UI:** shift-click on a row's waveform is "start here" (a slip, snapped to the beat),
+  shift-double-click resets. A slip is drawn rotated (`discoverWindowLayout`'s `anchorBars`); a
+  crop's silence is not drawn yet. Stage 2 is the drag UI, stage 3 carrying (pads, keep, the
+  silence guard's share).
+
 ### Metronome
 
 On/off and volume (`metronomeVolume`, drag the metronome button up/down) are app state, not saved

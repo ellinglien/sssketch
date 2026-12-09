@@ -28,16 +28,23 @@ export interface DiscoverWindowLayout {
   restartLinePcts: number[]
   /** The whole loop wrapping, on every row -- where changes land. */
   loopTopLinePcts: number[]
+  /** A slipped stem (a row clip's anchor): how far the tiling is shifted, as RepeatedWaveform's
+   * maskPositionPct. 0 or negative: the repeat that straddles the left edge starts that far
+   * before it. 0 for a row with no slip. */
+  tileOffsetPct: number
 }
 
 export function discoverWindowLayout({
   stemBars,
   loopBars,
-  minWindowBars = DISCOVER_WINDOW_BARS
+  minWindowBars = DISCOVER_WINDOW_BARS,
+  anchorBars = 0
 }: {
   stemBars: number
   loopBars: number
   minWindowBars?: number
+  /** Where the stem's own bar 0 sits (discoverRowClip's anchor). Absent or 0: the left edge. */
+  anchorBars?: number
 }): DiscoverWindowLayout {
   const stem = stemBars > 0 ? stemBars : loopBars > 0 ? loopBars : 1
   const loop = loopBars > 0 ? loopBars : stem
@@ -54,12 +61,22 @@ export function discoverWindowLayout({
   const loopTopLinePcts: number[] = []
   for (let i = 1; i * loop < windowBars - EPS; i++) loopTopLinePcts.push(pct(i * loop))
 
-  const restartLinePcts = tiles
-    .slice(1)
-    .map((t) => t.leftPct)
-    .filter((p) => !loopTopLinePcts.some((q) => Math.abs(q - p) < 1e-6))
+  // Only a stem drawn at its own length can be shown slipped (a sub-bar one is drawn wider).
+  const wrapped = tileBars === stem ? ((anchorBars % stem) + stem) % stem : 0
+  const anchor = wrapped > EPS && stem - wrapped > EPS ? wrapped : 0
+  const starts =
+    anchor === 0
+      ? tiles.slice(1).map((t) => t.leftPct)
+      : tiles.map((_, i) => pct(anchor + i * tileBars)).filter((p) => p < 100 - EPS)
+  const restartLinePcts = starts.filter((p) => !loopTopLinePcts.some((q) => Math.abs(q - p) < 1e-6))
 
-  return { windowBars, tiles, restartLinePcts, loopTopLinePcts }
+  return {
+    windowBars,
+    tiles,
+    restartLinePcts,
+    loopTopLinePcts,
+    tileOffsetPct: anchor === 0 ? 0 : -pct(tileBars - anchor)
+  }
 }
 
 /** Where the ONE playhead sits, as a percentage of the window. It sweeps

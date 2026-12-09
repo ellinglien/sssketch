@@ -60,6 +60,28 @@ describe('discoverWindowLayout', () => {
   })
 })
 
+describe('a slipped stem (anchorBars)', () => {
+  it('without one, or at a whole stem length, nothing is shifted', () => {
+    const plain = discoverWindowLayout({ stemBars: 4, loopBars: 16 })
+    expect(plain.tileOffsetPct).toBe(0)
+    expect(discoverWindowLayout({ stemBars: 4, loopBars: 16, anchorBars: 0 })).toEqual(plain)
+    expect(discoverWindowLayout({ stemBars: 4, loopBars: 16, anchorBars: 8 })).toEqual(plain)
+  })
+
+  it('shifts the tiling left so a repeat starts at the anchor, and the restart lines with it', () => {
+    const layout = discoverWindowLayout({ stemBars: 8, loopBars: 16, anchorBars: 2 })
+    // the repeat before the anchor starts 6 bars left of the window
+    expect(layout.tileOffsetPct).toBe(-(6 / 32) * 100)
+    expect(layout.restartLinePcts).toEqual([2, 10, 18, 26].map((b) => (b / 32) * 100))
+    expect(layout.loopTopLinePcts).toEqual([50])
+  })
+
+  it('a stem drawn at the minimum tile width is not shifted', () => {
+    const plain = discoverWindowLayout({ stemBars: 0.25, loopBars: 4 })
+    expect(discoverWindowLayout({ stemBars: 0.25, loopBars: 4, anchorBars: 0.125 })).toEqual(plain)
+  })
+})
+
 describe('discoverSweepPct', () => {
   it('sweeps an 8-bar loop across four laps of a 32-bar window, then comes back', () => {
     expect(discoverSweepPct(0, 0, 8, 32)).toBe(0)
