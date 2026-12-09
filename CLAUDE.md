@@ -380,7 +380,7 @@ On screen they are **pads**. The mouse's way to save: click a pad's number (`arm
 `DiscoverPanel.tsx`), then a row; while a pad is armed each row with a stem shows a full-row
 "save to pad N" button (`padSave`, `DiscoverSlotRow.tsx`). Escape or the number again cancels.
 
-### Discover row clips (stage 2 of 3)
+### Discover row clips
 
 Spec `docs/superpowers/specs/2026-12-09-discover-row-clips-design.md`. A Discover row can carry a
 `clip` (`DiscoverSlot.clip`, `src/shared/discoverRowClip.ts`): `anchorBars`, `inBars`, `outBars`
@@ -416,7 +416,28 @@ dragged back out repeats the stem. No clip is untouched, and such a row is built
   (commit, landing, undo, redo).
 - **Fold mode:** a stem with a clip is left out of `stemCycleRows`, and its row shows no fold
   label or dot.
-- Stage 3 is carrying: pads, keep and add, the silence guard's share. Nudge keys are not built.
+- **Nudge:** shift + left or right with the pointer over a row moves its clip a beat (alt: half),
+  or slips one that fills the loop (`handleClipNudgeKey`, beside `handleHeldKey`). Not in a text
+  field or on a slider, and not a key something else already took (`defaultPrevented`).
+- **Leaving Discover** (`resolveDiscoverRifff`, the one path under add to timeline, add to shelf
+  and keep): a row goes out as it was heard. `clipCarry` splits the clip in two:
+  - the slip is baked into the audio, a rotated copy through the re-oned copies path
+    (`rotateStemBy`, `discoverCandidateStem.ts`: recipe-named, with `phaseSourcePath`/`phaseBars`,
+    on top of a seed-phase copy's rotation). A row whose bake fails is left out, with a notice;
+  - what is left of a crop is a window. Arrange's left crop and played length are per riff, so
+    the rows with no window stay one riff and each distinct window is a riff of its own, cropped
+    (`assembleDiscoverAdd`), all the loop long. `ADD_TO_SHELF` (`more`) and
+    `PLACE_LOOP_ON_TIMELINE` take them with `leftCrop`/`playedBars` in one step.
+  - **Keep has no crop:** the library stores none, so keep saves the one riff with the slips baked
+    and says "kept · crops left off". Baking silence into a file needs a render path that
+    doesn't exist.
+- **Pads:** a pad saves the row's clip with the stem (`heldClip`, `heldStemFromRow`'s third
+  argument) and the row it adds gets it (`heldStemClip`, `playHeldStem`). Read through `parseClip`:
+  an old or damaged pad has none. A row's candidate never carries `heldClip` (`heldStemCandidate`).
+- **Silence guard:** a cropped row counts at its cover times the share of the loop its clip fills
+  (`clipLoopShare`, `scaledCover`; the panel's `rowCoverShare`), in a pick (`rankCoverFor`'s
+  `shareOf`, `RankCover.ownShare`), the density arc's removal and the intensity arc's rows. A row
+  with no crop, slipped or not, counts exactly as before.
 
 ### Metronome
 

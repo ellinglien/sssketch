@@ -1,6 +1,6 @@
 # Discover rows as clips: slip, crop, extend
 
-Status: stages 1 and 2 built (2026-12-09), stage 3 not. Decisions 1, 2 and 4 below are Elling's
+Status: all three stages built (2026-12-09); see "Where it carries" for what keep leaves off. Decisions 1, 2 and 4 below are Elling's
 (2026-12-09); the rest is the draft's.
 
 Elling, 2026-12-09: "select the start point for any stem inside discover ... as you go", then
@@ -85,17 +85,27 @@ follows the pointer. Without shift the waveform is the level, as before.
 - While the hand drags, and while an edit waits for its bar line, the row draws the clip it will
   have, dimmed. The sound follows on release: one undo step per gesture.
 
-Not built: the modifier that frees the snap, the nudge keys, handles without shift.
+Nudge, as built in stage 3: shift + left or right with the pointer over a row moves its clip one
+beat (half with alt), or slips one that fills the loop. One undo step a press; landing like any
+clip edit (Cmd: at once).
+
+Not built: the modifier that frees the snap, handles without shift.
 
 ## Where it carries
 
 - **Pads:** a pad saves the stem with its clip, and it comes back with it. Here the pad's clip
   wins over the row's.
-- **Keep, add to shelf, add to timeline:** a row whose clip is a whole rotation (the full stem,
-  moved) is baked to a rotated copy through the existing re-one path (`bakeToPhaseJob`), with its
-  lineage. Any other clip goes to the project as the Arrange clip it already is: the riff's
-  offset, left crop and played length. Rows of one kept riff with different clips become
-  separate riffs, since Arrange's three are per riff.
+- **Add to shelf, add to timeline (as built):** every clip's slip is baked to a rotated copy
+  through the existing re-one path (`bakeToPhaseJob`), with its lineage, on top of a seed-phase
+  copy's rotation. A crop is then a window in the loop: the riff's left crop and played length.
+  Those are per riff, so rows with no crop stay one riff and each distinct window becomes a riff
+  of its own, all placed or shelved in one undo step. A row whose rotation can't be baked is left
+  out, with a notice.
+- **Keep (as built):** the library has no crop fields, so the kept riff has the slips baked and
+  the crops left off, and the label says so. Left to do if wanted: render the silence into the
+  kept file, which needs a render path that doesn't exist yet.
+- **Silence guard:** a cropped row counts at its stem's cover times the share of the loop its clip
+  fills.
 - **The phone and the web radio:** not in this. The web radio's timeline swaps whole stems only.
 
 ## Stages
