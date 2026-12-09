@@ -583,6 +583,17 @@ export function timelineStemPumpRoles(
   return roles
 }
 
+/** One stem's own clip, in bars relative to its rifff's start: tiles are laid from `offsetBars`
+ * (the engine wraps it into [0, the stem's length)) and heard inside [leftCropBars, playedBars)
+ * relative to it. `playedBars` must not be negative (the engine reads that as unset).
+ * `muteRegion` is silence on top, for a window the three cannot say. */
+export interface EngineStemClip {
+  offsetBars: number
+  leftCropBars: number
+  playedBars: number
+  muteRegion?: { startBar: number; endBar: number }
+}
+
 /** What a caller can tell buildEngineProject beyond the state itself. */
 export interface BuildEngineProjectOptions {
   /** Discover's row pans by stem key (discoverStemPans in @shared/radioPan), which REPLACE the
@@ -604,6 +615,11 @@ export interface BuildEngineProjectOptions {
    * mode is on (DiscoverPanel's syncPreviewToEngine). Each named stem carries it as
    * EngineStem.cycleRow; nothing else changes. */
   stemCycleRows?: ReadonlyMap<string, string>
+  /** Discover's row clips (@shared/discoverRowClip's clipEngineFields), by stem key: each REPLACES
+   * its rifff's own offset, left crop and played length for that one stem. A stem not in the map
+   * is built exactly as without the option. The stem's toolkit origin is NOT moved: Discover's
+   * curves are anchored at the loop top, whatever the row's clip. */
+  stemClips?: ReadonlyMap<string, EngineStemClip>
   /** Dub throws planned for this project (native radio sound plan, Tasks 11/12; the engine half
    * is Task 10): the echo the current throw opens into, and each throwing stem's send curve by
    * stem key -- clip-relative bars (the lanes' convention: bar 0 is the clip's left edge), values
@@ -834,6 +850,7 @@ export async function buildEngineProject(
       const pan = pans?.get(key) ?? 0
       const pumpRole = pumpRoles?.get(key) ?? 'none'
       const cycleRow = options.stemCycleRows?.get(key)
+      const clip = options.stemClips?.get(key)
       const resolved: StretchedStem = resolvedByKey.get(key) ?? {
         path: stem.path,
         durationSec: stem.durationSec
@@ -883,9 +900,9 @@ export async function buildEngineProject(
         // slowed down relative to its own native bpm.
         durationSec: resolved.durationSec,
         barLength: stem.barLength,
-        playedBars: resolvePlayedBars(state, rifff.groupId),
-        leftCropBars,
-        offsetSteps,
+        playedBars: clip ? clip.playedBars : resolvePlayedBars(state, rifff.groupId),
+        leftCropBars: clip ? clip.leftCropBars : leftCropBars,
+        offsetSteps: clip ? clip.offsetBars * SNAP_DIVS[state.snapIdx] : offsetSteps,
         startBarOverride: -1,
         // Prefers an in-progress drag preview over the committed value --
         // see docs/superpowers/specs/2026-08-04-live-drag-preview-design.md.
@@ -902,7 +919,15 @@ export async function buildEngineProject(
         // momentarily reverting to the stale committed one.
         volume: gain,
         muted: state.mute[key] ?? false,
-        muteRegions: state.muteRegions[key] ?? [],
+        muteRegions: clip?.muteRegion
+          ? [
+              ...(state.muteRegions[key] ?? []),
+              {
+                startBar: (rifff.startBar ?? 0) + clip.muteRegion.startBar,
+                endBar: (rifff.startBar ?? 0) + clip.muteRegion.endBar
+              }
+            ]
+          : (state.muteRegions[key] ?? []),
         oneShot: stem.oneShot ?? false,
         trimStartSec: stem.trimStartSec ?? 0,
         trimEndSec: stem.trimEndSec ?? -1,

@@ -1553,3 +1553,107 @@ describe('radio fold mode on the wire: cycleRow', () => {
     expect(project.rifffs[0].stems.some((s) => 'cycleRow' in s)).toBe(false)
   })
 })
+
+describe("Discover's row clips on the wire: stemClips", () => {
+  const twoStems: Rifff = {
+    ...rifff,
+    stems: [
+      { ...rifff.stems[0], slot: 1, type: 'drums', path: '/k.wav' },
+      { ...rifff.stems[0], slot: 2, type: 'drums', path: '/h.wav' }
+    ]
+  }
+  // a rifff with its own offset, crop, length, mute region and a drawn curve, placed off bar 0
+  const state = (): AppState =>
+    stateWith({
+      bpm: 150,
+      rifffs: { r1: { ...twoStems, startBar: 2 } },
+      off: { r1: 3 },
+      leftCrop: { r1: 0.5 },
+      playedBars: { r1: 6 },
+      muteRegions: { [stemKey('r1', 2)]: [{ startBar: 4, endBar: 5 }] },
+      stemAutomation: {
+        [stemKey('r1', 2)]: {
+          volume: [
+            { bar: 0, value: 1 },
+            { bar: 1, value: 0 }
+          ]
+        }
+      }
+    })
+
+  it('with no map, or an empty one, the project is byte-identical', async () => {
+    const plain = await buildEngineProject(state(), vi.fn(), emptyCatalog)
+    const withEmpty = await buildEngineProject(
+      state(),
+      vi.fn(),
+      emptyCatalog,
+      {},
+      {
+        stemClips: new Map()
+      }
+    )
+    expect(JSON.stringify(withEmpty)).toBe(JSON.stringify(plain))
+  })
+
+  it("replaces the named stem's offset, crop and played length, and no other stem's", async () => {
+    const plain = await buildEngineProject(state(), vi.fn(), emptyCatalog)
+    const project = await buildEngineProject(
+      state(),
+      vi.fn(),
+      emptyCatalog,
+      {},
+      {
+        stemClips: new Map([
+          [stemKey('r1', 2), { offsetBars: 1.25, leftCropBars: -1.25, playedBars: 2.75 }]
+        ])
+      }
+    )
+    expect(JSON.stringify(project.rifffs[0].stems[0])).toBe(
+      JSON.stringify(plain.rifffs[0].stems[0])
+    )
+    const stem = project.rifffs[0].stems[1]
+    // the engine divides offsetSteps by the project's snapDiv to get bars
+    expect(stem.offsetSteps / project.snapDiv).toBe(1.25)
+    expect(stem.leftCropBars).toBe(-1.25)
+    expect(stem.playedBars).toBe(2.75)
+    expect(stem.startBarOverride).toBe(-1)
+    // everything else about the stem is what it was, its toolkit's origin included
+    expect(JSON.stringify({ ...stem, offsetSteps: 0, leftCropBars: 0, playedBars: 0 })).toBe(
+      JSON.stringify({
+        ...plain.rifffs[0].stems[1],
+        offsetSteps: 0,
+        leftCropBars: 0,
+        playedBars: 0
+      })
+    )
+    expect(stem.toolkit?.originBar).toBe(plain.rifffs[0].stems[1].toolkit?.originBar)
+  })
+
+  it("adds the clip's mute region after the stem's own, from the rifff's start", async () => {
+    const project = await buildEngineProject(
+      state(),
+      vi.fn(),
+      emptyCatalog,
+      {},
+      {
+        stemClips: new Map([
+          [
+            stemKey('r1', 2),
+            {
+              offsetBars: 3,
+              leftCropBars: -3,
+              playedBars: 0,
+              muteRegion: { startBar: 2, endBar: 3 }
+            }
+          ]
+        ])
+      }
+    )
+    expect(project.rifffs[0].stems[1].muteRegions).toEqual([
+      { startBar: 4, endBar: 5 },
+      { startBar: 4, endBar: 5 }
+    ])
+    expect(project.rifffs[0].stems[1].playedBars).toBe(0)
+    expect(project.rifffs[0].stems[0].muteRegions).toEqual([])
+  })
+})
