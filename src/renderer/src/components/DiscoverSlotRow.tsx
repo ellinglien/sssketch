@@ -671,6 +671,14 @@ export function DiscoverSlotRow({
   // trigger button's own getBoundingClientRect on open) or null when closed.
   // See DiscoverNearbyPopover.tsx.
   const [nearbyMenu, setNearbyMenu] = useState<{ x: number; y: number } | null>(null)
+  // Row clips, what the eye gets: a line under a shift-held pointer where "start here" would
+  // land (snapped), and that line held after the click until the row's clip changes (the edit
+  // waits for its bar line while radio plays). Percent of the waveform's width.
+  const [clipGuidePct, setClipGuidePct] = useState<number | null>(null)
+  const [clipMark, setClipMark] = useState<{ pct: number; from: number | undefined } | null>(null)
+  const clipAnchor = slot.clip?.anchorBars
+  // held only while the row still has the clip it was clicked under
+  const clipMarkPct = clipMark && clipMark.from === clipAnchor ? clipMark.pct : null
   const nearbyButtonRef = useRef<HTMLButtonElement>(null)
   // Stable across renders (useCallback, empty deps) -- DiscoverNearbyPopover's
   // own outside-click dismissal effect depends on this identity ([onClose,
@@ -847,20 +855,38 @@ export function DiscoverSlotRow({
 
   /** TEMPORARY (row clips, stage 1): shift-click is "start here", shift-double-click resets. The
    * window shows the loop several times over, so the click is wrapped into one lap. */
-  function handleClipClick(e: React.MouseEvent<HTMLButtonElement>): void {
-    if (!e.shiftKey || !resolvedStem) return
-    if (e.detail >= 2) {
-      onClipReset?.(e.metaKey)
-      return
-    }
+  /** The pointer's place in the waveform's window, snapped to the beat, in bars and percent. */
+  function clipPointAt(
+    e: React.MouseEvent<HTMLButtonElement>
+  ): { bars: number; pct: number } | null {
+    if (!resolvedStem) return null
     const rect = e.currentTarget.getBoundingClientRect()
-    if (!(rect.width > 0) || !(maxBarLength > 0)) return
+    if (!(rect.width > 0) || !(maxBarLength > 0)) return null
     const { windowBars } = discoverWindowLayout({
       stemBars: resolvedStem.barLength,
       loopBars: maxBarLength
     })
-    const bars = ((e.clientX - rect.left) / rect.width) * windowBars
-    onClipStartHere?.(snapToBeat(bars % maxBarLength) % maxBarLength, e.metaKey)
+    const bars = snapToBeat(((e.clientX - rect.left) / rect.width) * windowBars)
+    return { bars, pct: (bars / windowBars) * 100 }
+  }
+
+  function handleClipClick(e: React.MouseEvent<HTMLButtonElement>): void {
+    if (!e.shiftKey || !resolvedStem) return
+    if (e.detail >= 2) {
+      setClipMark(null)
+      onClipReset?.(e.metaKey)
+      return
+    }
+    const at = clipPointAt(e)
+    if (!at) return
+    // a click on the start it already has changes nothing, so nothing waits
+    setClipMark(at.bars % maxBarLength === 0 ? null : { pct: at.pct, from: clipAnchor })
+    onClipStartHere?.(at.bars % maxBarLength, e.metaKey)
+  }
+
+  function handleClipHover(e: React.MouseEvent<HTMLButtonElement>): void {
+    const pct = e.shiftKey ? (clipPointAt(e)?.pct ?? null) : null
+    if (pct !== clipGuidePct) setClipGuidePct(pct)
   }
 
   // Reports the effective resolved stem up to DiscoverPanel every time it
@@ -1193,6 +1219,8 @@ export function DiscoverSlotRow({
         <button
           onMouseDown={handleGainDragStart}
           onClick={handleClipClick}
+          onMouseMove={handleClipHover}
+          onMouseLeave={() => setClipGuidePct(null)}
           aria-label="drag to adjust volume"
           // Direct request, 2026-09-20: "date could be a tooltip on
           // hover.. in discovery and in arranger or sketch" --
@@ -1361,6 +1389,24 @@ export function DiscoverSlotRow({
                 )}
                 <LoopLines lefts={layout.restartLinePcts.map((p) => `${p}%`)} kind="restart" />
                 <LoopLines lefts={layout.loopTopLinePcts.map((p) => `${p}%`)} kind="loopTop" />
+                {[clipGuidePct, clipMarkPct].map(
+                  (pct, i) =>
+                    pct !== null && (
+                      <div
+                        key={i}
+                        style={{
+                          position: 'absolute',
+                          top: 0,
+                          bottom: 0,
+                          left: `${pct}%`,
+                          // the waiting start is the heavier of the two
+                          width: i === 1 ? 2 : 1,
+                          background: 'var(--ra-text)',
+                          pointerEvents: 'none'
+                        }}
+                      />
+                    )
+                )}
               </>
             )
           })()}
