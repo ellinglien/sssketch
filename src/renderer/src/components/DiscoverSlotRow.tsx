@@ -43,6 +43,7 @@ import type { ArrangeRole } from '@shared/stemRole'
 import { audibleMaskGradient, discoverWindowLayout } from '@shared/discoverWindowLayout'
 import {
   clampClip,
+  clipFineOffsetMs,
   clipGrabAt,
   dragClip,
   sameClip,
@@ -51,6 +52,7 @@ import {
   type DiscoverRowClip
 } from '@shared/discoverRowClip'
 import { rowKeyLabel } from '@shared/discoverKey'
+import { useAppSelector } from '../state/StoreContext'
 import { startPointerDrag, suppressNextSyntheticClick } from './dragUtils'
 import { type Stem } from '@shared/types'
 import type { DiscoverCandidate } from '../../../main/discoverCandidates'
@@ -892,10 +894,13 @@ export function DiscoverSlotRow({
   const clipAsked = clipClick ?? clipWaiting ?? null
   const clipBase = clipAsked !== null ? clipAsked.to : slot.clip
   const clipPlanned = clipDrag ?? clipAsked
+  // The fine nudge (`,` and `.`), shown on the waveform: Discover's tempo turns bars into ms.
+  const bpm = useAppSelector((st) => st.bpm)
   // The clip the waveform draws, clamped to this stem and loop.
   const clipShown = clipFrame
     ? clampClip(clipPlanned !== null ? clipPlanned.to : slot.clip, clipFrame)
     : undefined
+  const fineMs = clipFineOffsetMs(clipShown, bpm)
 
   /** The pointer's place in the waveform's window: snapped to the beat in bars and percent, and
    * as it is (`rawBars`), with how many bars a pixel is. */
@@ -1594,6 +1599,24 @@ export function DiscoverSlotRow({
                     }}
                   />
                 ))}
+                {fineMs !== 0 && (
+                  // the fine nudge (`,` and `.`): how far this row sits off the beat
+                  <span
+                    style={{
+                      position: 'absolute',
+                      top: 2,
+                      right: 4,
+                      fontSize: 9,
+                      lineHeight: '10px',
+                      color: 'var(--ra-text)',
+                      background: 'var(--ra-bg-frame)',
+                      padding: '0 2px',
+                      pointerEvents: 'none'
+                    }}
+                  >
+                    {fineMs > 0 ? `+${fineMs}` : `\u2212${-fineMs}`} ms
+                  </span>
+                )}
                 {clipGuidePct !== null && clipDrag === null && (
                   <div
                     style={{

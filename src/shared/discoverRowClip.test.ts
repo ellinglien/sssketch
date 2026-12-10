@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  clipFineOffsetMs,
   MIN_CLIP_BARS,
   clampClip,
   clipCarry,
@@ -503,5 +504,19 @@ describe('clipCarry: how a row leaves Discover', () => {
       if (want === null) expect(got).toBeNull()
       else expect(got).toBeCloseTo(want, 9)
     }
+  })
+})
+
+describe('clipFineOffsetMs', () => {
+  // 120 bpm: a bar is 2000 ms, so 1 ms is 1/2000 bar
+  const at = (anchorBars: number): DiscoverRowClip => ({ anchorBars, inBars: 0, outBars: null })
+  it('is 0 with no clip, or on the half-beat grid', () => {
+    expect(clipFineOffsetMs(undefined, 120)).toBe(0)
+    expect(clipFineOffsetMs(at(0.375), 120)).toBe(0)
+  })
+  it('reads the nudges off the grid, both ways', () => {
+    expect(clipFineOffsetMs(at(1 + 3 / 2000), 120)).toBe(3)
+    expect(clipFineOffsetMs(at(0.25 - 2 / 2000), 120)).toBe(-2)
+    expect(clipFineOffsetMs(at(7.5 - 1 / 2000), 120)).toBe(-1)
   })
 })

@@ -37,6 +37,14 @@ export function snapToBeat(bars: number): number {
   return Math.round(bars * 4) / 4
 }
 
+/** How far the clip's audio sits off the half-beat grid, in milliseconds at `bpm`, rounded: what
+ * the fine nudge (DiscoverPanel's `,` and `.`) has added. 0 for no clip or a clip on the grid. */
+export function clipFineOffsetMs(clip: DiscoverRowClip | undefined, bpm: number): number {
+  if (clip === undefined || !(bpm > 0)) return 0
+  const offGrid = clip.anchorBars - Math.round(clip.anchorBars * 8) / 8
+  return Math.round((offGrid * 240_000) / bpm) || 0
+}
+
 export function sameClip(a: DiscoverRowClip | undefined, b: DiscoverRowClip | undefined): boolean {
   if (a === undefined || b === undefined) return a === b
   return a.anchorBars === b.anchorBars && a.inBars === b.inBars && a.outBars === b.outBars

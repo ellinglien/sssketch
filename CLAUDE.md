@@ -420,7 +420,8 @@ dragged back out repeats the stem. No clip is untouched, and such a row is built
   or slips one that fills the loop (`handleClipNudgeKey`, beside `handleHeldKey`). Not in a text
   field or on a slider, and not a key something else already took (`defaultPrevented`). `,` and
   `.` are the fine nudge (`FINE_NUDGE_MS`, 1 ms at Discover's tempo, as the arranger Inspector's):
-  always a slip, always at once, one undo step per press.
+  always a slip, always at once, one undo step per press. The row shows how far it sits off the
+  half-beat grid ("+3 ms", `clipFineOffsetMs`) in its waveform's corner.
 - **Leaving Discover** (`resolveDiscoverRifff`, the one path under add to timeline, add to shelf
   and keep): a row goes out as it was heard. `clipCarry` splits the clip in two:
   - the slip is baked into the audio, a rotated copy through the re-oned copies path
