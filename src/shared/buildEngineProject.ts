@@ -214,6 +214,9 @@ export interface EngineProject {
    * LoopSewing.cpp) either. See LoopBoundaryFade.h for the declick fade
    * applied right at this wrap point. */
   loopLengthBars: number
+  /** The loop shrunk under the playhead keeps its place in the beat (bar 6 of 8 becomes bar 2 of
+   * 4) instead of snapping to the top. Discover's previews set it; absent is the snap. */
+  loopShrinkKeepsPhase?: true
   rifffs: EngineRifff[]
   /** Every placed riser, earliest first. Always sent (as an empty array when
    * there are none), the same way channelChains and reverb already are -- the

@@ -2922,13 +2922,17 @@ export function DiscoverPanel({
         members.map(({ id }) => id),
         rifff.groupId
       )
-      const project = await buildEngineProject(
-        previewState,
-        resolveStretchedForPlayback,
-        pluginCatalog,
-        undefined,
-        { stemPans, stemPumpRoles, dubThrows: dubSent, stemCycleRows, stemClips }
-      )
+      // loopShrinkKeepsPhase: deleting the longest row mid-lap must not restart the loop
+      const project = {
+        ...(await buildEngineProject(
+          previewState,
+          resolveStretchedForPlayback,
+          pluginCatalog,
+          undefined,
+          { stemPans, stemPumpRoles, dubThrows: dubSent, stemCycleRows, stemClips }
+        )),
+        loopShrinkKeepsPhase: true as const
+      }
       radioTraceMark('built') // TEMP
       if (unmountedRef.current || previewSyncGenerationRef.current !== myGeneration) return
       if (stage) {

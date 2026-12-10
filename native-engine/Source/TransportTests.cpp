@@ -861,6 +861,38 @@ namespace sssketch
                 tone.deleteFile();
             }
 
+            beginTest("a loop shrunk under the playhead: snaps to the top, or with "
+                      "setLoopShrinkKeepsPhase (Discover deleting its longest row) keeps the "
+                      "playhead's place in the beat");
+            {
+                for (const bool keep : { false, true })
+                {
+                    StemBufferCache cache;
+                    PlaybackEngine engine(cache);
+                    engine.setProject(EngineProject {});
+                    PluginChain masterChain(kNumMasterChainSlots);
+                    ChannelChainRegistry channelChains;
+                    Transport transport(engine, masterChain, channelChains);
+                    transport.setBpm(120.0); // secPerBar = 2.0
+                    transport.setLoopLengthBars(8.0);
+                    transport.play(6.0);
+
+                    const int numSamples = 512;
+                    std::vector<float> l((size_t) numSamples), r((size_t) numSamples);
+                    float* channels[2] = { l.data(), r.data() };
+                    transport.audioDeviceIOCallbackWithContext(nullptr, 0, channels, 2, numSamples, {});
+                    const double before = transport.currentPositionBars();
+                    expect(before > 6.0 && before < 6.1);
+
+                    transport.setLoopShrinkKeepsPhase(keep);
+                    transport.setLoopLengthBars(4.0);
+                    transport.audioDeviceIOCallbackWithContext(nullptr, 0, channels, 2, numSamples, {});
+                    const double block = numSamples * (1.0 / 44100.0) / 2.0;
+                    const double expected = (keep ? before - 4.0 : 0.0) + block;
+                    expectWithinAbsoluteError(transport.currentPositionBars(), expected, 0.02);
+                }
+            }
+
             beginTest("latencySamplesToBars converts a device round-trip latency (input + "
                       "output samples) into a bar offset from bpm/sampleRate alone -- pure "
                       "conversion, no Transport instance or open device needed, so this is "

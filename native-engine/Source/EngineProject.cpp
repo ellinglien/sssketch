@@ -103,6 +103,7 @@ namespace sssketch
         project.bpm = getDouble(parsed, "bpm", 120.0);
         project.snapDiv = getDouble(parsed, "snapDiv", 16.0);
         project.loopLengthBars = getDouble(parsed, "loopLengthBars", 0.0);
+        project.loopShrinkKeepsPhase = getBool(parsed, "loopShrinkKeepsPhase", false);
 
         auto masterChainVar = parsed.getProperty("masterChain", juce::var());
         if (auto* masterChainArray = masterChainVar.getArray())

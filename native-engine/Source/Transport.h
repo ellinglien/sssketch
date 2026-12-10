@@ -240,6 +240,10 @@ namespace sssketch
         // LoopBoundaryFade.h for the declick fade applied right at the wrap.
         void setLoopLengthBars(double bars) { loopLengthBars.store(bars); }
         double currentLoopLengthBars() const { return loopLengthBars.load(); }
+        /** When the loop gets shorter than where the playhead is (Discover deletes its longest row),
+         * keep the playhead's place in the beat (bar 6 of 8 becomes bar 2 of 4) instead of snapping
+         * to the top. Off by default: the arranger and a recording loop still snap. */
+        void setLoopShrinkKeepsPhase(bool keep) { loopShrinkKeepsPhase.store(keep); }
 
         /** Message-thread API: how far, in bars, the playhead is from the
          * next loop top -- the number the scheduled-swap deadline is built
@@ -453,6 +457,7 @@ namespace sssketch
         std::atomic<bool> playing { false };
         std::atomic<double> positionBars { 0.0 };
         std::atomic<double> loopLengthBars { 0.0 }; // 0 = wrapping disabled
+        std::atomic<bool> loopShrinkKeepsPhase { false };
         std::atomic<double> stagedLoopLengthBars { -1.0 }; // < 0 = none pending, see setStagedLoopLengthBars
         std::atomic<double> stagedApplyPositionBars { -1.0 }; // -1 = no staged swap has ever landed
         // < 0 = the swap waits for the loop top, which is the only answer

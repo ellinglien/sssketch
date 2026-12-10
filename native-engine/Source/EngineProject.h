@@ -265,6 +265,8 @@ namespace sssketch
         // this field parses to, matching Transport's own disabled-by-default
         // semantics for setLoopLengthBars.
         double loopLengthBars = 0.0;
+        // Transport::setLoopShrinkKeepsPhase. Discover's previews only; absent = false.
+        bool loopShrinkKeepsPhase = false;
         std::vector<EngineRifff> rifffs;
         /** Placed noise risers, in the order the renderer sent them (earliest
          * first -- see buildEngineRisers). Empty for every project saved

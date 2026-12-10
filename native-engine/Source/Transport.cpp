@@ -642,8 +642,11 @@ namespace sssketch
         }
         if (pos >= loopEnd)
         {
-            pos = loopStart;
-            reanchor(loopStart, 0, spb);
+            // setLoopShrinkKeepsPhase: the same place in the beat, in the shorter loop
+            pos = (! recordingLoopActive && loopShrinkKeepsPhase.load())
+                      ? std::fmod(pos, loopBars)
+                      : loopStart;
+            reanchor(pos, 0, spb);
             // A snap is a jump, not a lap played through: a new lap clock, and the cycles
             // staged for "the next top" take this one.
             lapBaseBars = 0.0;

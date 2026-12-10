@@ -238,6 +238,7 @@ namespace sssketch
         // play state, which is what "sssketch's own tempo changed"
         // actually means here.
         linkSession.syncTempo(project.bpm);
+        transport.setLoopShrinkKeepsPhase(project.loopShrinkKeepsPhase);
         transport.setLoopLengthBars(project.loopLengthBars);
     }
 
