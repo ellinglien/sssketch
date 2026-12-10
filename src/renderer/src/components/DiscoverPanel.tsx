@@ -15,6 +15,7 @@ import {
   type HeldStems
 } from '@shared/heldStems'
 import { HeldStemsStrip } from './HeldStemsStrip'
+import { MetronomeButton } from './MetronomeButton'
 import { RadioTopLine, RedoIcon, UndoIcon } from './RadioTopLine'
 import { DiceIcon } from './DiceIcon'
 import { RadioStartPrompt } from './RadioStartPrompt'
@@ -14563,6 +14564,9 @@ export function DiscoverPanel({
                 match seed ({seedTempo})
               </button>
             )}
+            {/* the app's one metronome (same switch and volume as the transport's and Cross's):
+                the engine clicks at the loaded project's tempo, here Discover's */}
+            <MetronomeButton />
             <span style={{ width: 1, alignSelf: 'stretch', background: 'var(--ra-border)' }} />
             {/* Undo/redo for slot-content actions (add/remove slot, reroll one,
                 random-reroll one, reroll all) -- direct request, 2026-09-15,
