@@ -275,6 +275,7 @@ import {
   clipEngineFields,
   clipLoopShare,
   moveOrSlipClip,
+  slipClip,
   sameClip,
   type DiscoverRowClip
 } from '@shared/discoverRowClip'
@@ -885,6 +886,9 @@ interface RadioStageRequest {
 // late way instead of just the one that was late: it waits for the next
 // wrap instead.
 const MANUAL_RESTAGE_MIN_BARS = 1
+
+/** A row's fine nudge (`,` and `.` over it), as the arranger Inspector's nudge buttons. */
+const FINE_NUDGE_MS = 1
 
 // Backstop for runAfterEngineSync (below): how long a deferred radio arm
 // waits for a landing change's own engine push before giving up and arming
@@ -3341,8 +3345,12 @@ export function DiscoverPanel({
    * once), on top of one still waiting. Not in a text field, and never a key something else
    * took (a focused dial handles its own arrows and prevents the default). */
   function handleClipNudgeKey(e: KeyboardEvent): void {
-    if (!e.shiftKey || e.ctrlKey || e.defaultPrevented) return
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+    // `,` and `.`: the fine nudge, as the arranger's 1 ms buttons. Always a slip (the audio under
+    // fixed edges), always at once: it is fixed by ear, a bar line's wait would hide it.
+    const fine =
+      (e.code === 'Comma' || e.code === 'Period') && !e.metaKey && !e.ctrlKey && !e.altKey
+    if (fine ? e.defaultPrevented : !e.shiftKey || e.ctrlKey || e.defaultPrevented) return
+    if (!fine && e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
     const target = e.target as HTMLElement | null
     if (
       target &&
@@ -3363,6 +3371,23 @@ export function DiscoverPanel({
     if (!slot || !stem || lengths.size === 0) return
     e.preventDefault()
     const waiting = manualChangesRef.current.get(slot.id)?.pick.clip
+    if (fine) {
+      // FINE_NUDGE_MS in bars at Discover's tempo (a bar is 240 / bpm seconds)
+      const bars = (FINE_NUDGE_MS / 1000) * (bpmRef.current / 240)
+      editRowClip(
+        slot.id,
+        slipClip(
+          waiting !== undefined ? waiting.to : slot.clip,
+          e.code === 'Comma' ? -bars : bars,
+          {
+            stemBars: stem.barLength,
+            loopBars: Math.max(...lengths.values())
+          }
+        ),
+        true
+      )
+      return
+    }
     const step = (e.altKey ? 1 / 8 : 1 / 4) * (e.key === 'ArrowLeft' ? -1 : 1)
     editRowClip(
       slot.id,
