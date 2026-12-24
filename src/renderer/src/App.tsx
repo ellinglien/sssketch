@@ -76,6 +76,7 @@ import {
 } from '@shared/exportToolkitChoice'
 import { StemsFormatPicker } from './components/StemsFormatPicker'
 import { OnboardingModal } from './components/OnboardingModal'
+import { WHATS_NEW } from './whatsNew'
 import { LibraryLocationModal } from './components/LibraryLocationModal'
 import { TourOverlay } from './components/TourOverlay'
 import { TOUR_STEPS } from '@shared/tourSteps'
@@ -1236,6 +1237,9 @@ const AUTOSAVE_DEBOUNCE_MS = 4000
 const AUTOSAVE_MAX_WAIT_MS = 30_000
 
 const ONBOARDING_SEEN_STORAGE_KEY = 'sssketch:onboardingSeen'
+// The WHATS_NEW version the welcome last showed: a new one opens the welcome once, over its
+// "don't show this again".
+const WHATS_NEW_SEEN_STORAGE_KEY = 'sssketch:whatsNewSeen'
 // Separate flag from onboarding's own -- this is a real one-time setup
 // decision (where do sketches live), not a recurring reminder, so it
 // never shows again once dismissed, unlike the welcome modal.
@@ -2246,7 +2250,23 @@ function Frame(): React.JSX.Element {
       return true
     }
   })
+  const [whatsNewUnseen, setWhatsNewUnseen] = useState(() => {
+    try {
+      return localStorage.getItem(WHATS_NEW_SEEN_STORAGE_KEY) !== WHATS_NEW.version
+    } catch {
+      return false
+    }
+  })
+  function markWhatsNewSeen(): void {
+    setWhatsNewUnseen(false)
+    try {
+      localStorage.setItem(WHATS_NEW_SEEN_STORAGE_KEY, WHATS_NEW.version)
+    } catch {
+      // unavailable: it shows again next launch
+    }
+  }
   function hideOnboardingForSession(): void {
+    markWhatsNewSeen()
     setShowOnboarding(false)
     setOnboardingDismissedForSession(true)
   }
@@ -2269,6 +2289,7 @@ function Frame(): React.JSX.Element {
   }
 
   function closeWelcome(dontShowAgain: boolean): void {
+    markWhatsNewSeen()
     setShowOnboarding(false)
     setOnboardingDismissedForSession(true)
     if (!dontShowAgain) return
@@ -4297,8 +4318,12 @@ function Frame(): React.JSX.Element {
           silently dropping recoverable work. */}
         {!showLibraryLocationSetup &&
           !onboardingDismissedForSession &&
-          (showOnboarding || recoverableAutosave !== null || recoverablePrevious !== null) && (
+          (showOnboarding ||
+            whatsNewUnseen ||
+            recoverableAutosave !== null ||
+            recoverablePrevious !== null) && (
             <OnboardingModal
+              whatsNew={whatsNewUnseen ? WHATS_NEW : null}
               hasRecovery={recoverableAutosave !== null}
               onRecover={(dontShowAgain) => void handleRecoverAutosave(dontShowAgain)}
               onDiscardRecovery={handleDiscardRecovery}

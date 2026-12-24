@@ -73,6 +73,7 @@ const linkButtonStyle: React.CSSProperties = {
  * discard/recover resolves it -- clearing recoverableAutosave in App.tsx
  * just makes the notice disappear from this same modal. */
 export function OnboardingModal({
+  whatsNew,
   hasRecovery,
   onRecover,
   onDiscardRecovery,
@@ -87,6 +88,8 @@ export function OnboardingModal({
   tourSeen,
   endlesssLoggedIn
 }: {
+  /** What's new in this version, the first time it starts (App.tsx's whatsNewUnseen), else null. */
+  whatsNew: { version: string; items: string[] } | null
   /** True when Frame's startup effect found a real, never-explicitly-saved-
    * or-discarded autosave snapshot -- see App.tsx's own hasRealContent
    * check. Shows the recovery notice above the normal new/open buttons
@@ -272,6 +275,38 @@ export function OnboardingModal({
                 </div>
               </>
             )}
+          </div>
+        )}
+
+        {whatsNew !== null && (
+          // bordered like the recovery notice: a notice, not a colour
+          <div
+            style={{
+              alignSelf: 'stretch',
+              padding: '14px 16px',
+              border: '1px solid var(--ra-border-strong)',
+              textAlign: 'left',
+              fontSize: 10,
+              lineHeight: 1.7,
+              color: 'var(--ra-text)'
+            }}
+          >
+            <div style={{ fontSize: 11, marginBottom: 8 }}>
+              what&apos;s new in {whatsNew.version}
+            </div>
+            <ul
+              style={{
+                margin: 0,
+                paddingLeft: 14,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6
+              }}
+            >
+              {whatsNew.items.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
           </div>
         )}
 
