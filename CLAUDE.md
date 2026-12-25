@@ -532,6 +532,24 @@ there the three behave as before.
   the row's end. A full-width sticky box can't move inside a timeline-wide row, which is how they
   once ended up at the timeline's far end.
 
+### Windows (experimental)
+
+`.github/workflows/windows-build.yml` builds an unsigned x64 NSIS installer as a workflow artifact
+(by hand, or on a push to the `windows` branch); it is never released and has no update feed (the
+update check is macOS-only in `index.ts`). Nobody has run it on a Windows machine yet. What differs:
+- The engine is a bare `sssketch-engine.exe` (`engineBinaries.ts` resolves both platforms; WIN32
+  subsystem entered through `main()`, `/ENTRY:mainCRTStartup`, static MSVC runtime). JUCE logs to
+  OutputDebugString there, so `Main.cpp` installs a stderr logger: Electron reads the readiness line
+  from stderr.
+- No bridge and no AU: `SharedAudioChannel.cpp` is stubbed (every channel fails to open, which
+  BridgeClient already treats as "bridging unavailable"); its tests and BridgeClient's are left out.
+- VST3s are scanned in `%CommonProgramFiles%\VST3` (`pluginDirectories`).
+- rubberband is Breakfast Quay's prebuilt CLI (`scripts/vendor-rubberband-windows.sh`, pinned).
+- MSVC flags: `/fp:precise` stands in for `-ffp-contract=off`; whether the Faust goldens hold to
+  the bit under MSVC is unknown (the CI step is informational).
+- Known untested risk: Windows refuses to rename over a file another process holds open
+  (antivirus, an indexer), and much of the app writes a temporary and renames it over.
+
 ## Why the engine is a GUI app, and why its plugin editor windows are `setAlwaysOnTop`
 
 The engine started as a `juce_add_console_app` and was converted to `juce_add_gui_app`

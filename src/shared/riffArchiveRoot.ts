@@ -19,13 +19,17 @@ export interface ArchiveFs {
   childDirs: (path: string) => string[]
 }
 
+// Windows paths use backslashes; Node's fs takes either, so join() can keep '/'.
+const lastSep = (p: string): number => Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'))
+
 function trimSlash(p: string): string {
-  return p.length > 1 ? p.replace(/\/+$/, '') : p
+  return p.length > 1 ? p.replace(/[\\/]+$/, '') : p
 }
 
 function parentOf(p: string): string | null {
-  const i = p.lastIndexOf('/')
-  if (i <= 0) return p === '/' ? null : '/'
+  const i = lastSep(p)
+  if (i < 0) return null // a Windows drive ('C:') has no parent
+  if (i === 0) return p === '/' ? null : '/'
   return p.slice(0, i)
 }
 
@@ -58,7 +62,7 @@ export function riffArchivePickMessage(
   picked: string
 ): string {
   if (pick.reason === 'several') {
-    const names = pick.roots.map((r) => r.slice(r.lastIndexOf('/') + 1)).join(', ')
+    const names = pick.roots.map((r) => r.slice(lastSep(r) + 1)).join(', ')
     return `more than one LORE archive in ${picked} (${names}). pick one of them.`
   }
   return `no LORE archive in ${picked}. pick the folder that holds ${ARCHIVE_DB_RELATIVE}.`

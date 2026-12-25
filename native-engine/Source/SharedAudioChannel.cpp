@@ -1,5 +1,22 @@
 // native-engine/Source/SharedAudioChannel.cpp
 #include "SharedAudioChannel.h"
+
+#if defined(_WIN32)
+// The bridge exists only to run Intel plugins under Rosetta on Apple chips, so Windows has no
+// bridge and no shared memory: every channel fails to open, which BridgeClient already treats
+// as "bridging unavailable" (a load failure for that slot, never a crash).
+namespace sssketch
+{
+    juce::String SharedAudioChannel::makeUniqueName() { return "sssketch-bridge-unavailable"; }
+    std::unique_ptr<SharedAudioChannel> SharedAudioChannel::create(const juce::String&, int) { return nullptr; }
+    std::unique_ptr<SharedAudioChannel> SharedAudioChannel::attach(const juce::String&, int) { return nullptr; }
+    SharedAudioChannel::~SharedAudioChannel() = default;
+    void SharedAudioChannel::writeInputAndSignal(const float*, uint32_t) {}
+    uint32_t SharedAudioChannel::waitAndReadOutput(float*, uint32_t, int) { return 0; }
+    uint32_t SharedAudioChannel::waitAndReadInput(float*, uint32_t, int) { return 0; }
+    void SharedAudioChannel::writeOutputAndSignal(const float*, uint32_t) {}
+}
+#else
 #include <sys/mman.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -187,3 +204,4 @@ namespace sssketch
         sem_post(outputReadySem);
     }
 }
+#endif

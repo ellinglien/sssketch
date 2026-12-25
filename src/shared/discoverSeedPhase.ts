@@ -37,7 +37,7 @@ type SeedStem = Pick<Stem, 'path' | 'phaseSourcePath' | 'phaseBars' | 'barLength
 
 /** The library StemCID an original's file is named after (no extension), or null. */
 function stemCIDOf(path: string): string | null {
-  const name = path.slice(path.lastIndexOf('/') + 1)
+  const name = path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
   return name.length > 0 && !name.includes('.') ? name : null
 }
 

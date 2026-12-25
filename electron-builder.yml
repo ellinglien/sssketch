@@ -26,11 +26,9 @@ files:
   - resources/icon.png
   - LICENSE
   - '!node_modules/better-sqlite3/{deps,src}/**'
+# The engine (and on macOS the bridge) are per platform: see mac.extraResources and
+# win.extraResources, which electron-builder adds to this list.
 extraResources:
-  - from: native-engine/build/sssketch_engine_artefacts/sssketch-engine.app
-    to: native-engine/sssketch-engine.app
-  - from: native-engine-bridge/build/sssketch_bridge_artefacts/sssketch-bridge.app
-    to: native-engine-bridge/sssketch-bridge.app
   # Produced by scripts/vendor-rubberband.sh (run in CI before packaging,
   # see release.yml) -- a relocatable copy of the rubberband CLI + its
   # dylib dependencies, so tempo stretching works with zero setup instead
@@ -49,6 +47,12 @@ extraResources:
     to: demo-rifff
 win:
   executableName: sssketch
+  target:
+    - nsis
+  # The engine is a bare .exe on Windows (engineBinaries.ts); there is no bridge.
+  extraResources:
+    - from: native-engine/build/sssketch_engine_artefacts/sssketch-engine.exe
+      to: native-engine/sssketch-engine.exe
 nsis:
   artifactName: ${name}-${version}-setup.${ext}
   shortcutName: ${productName}
@@ -56,6 +60,11 @@ nsis:
   createDesktopShortcut: always
 mac:
   category: public.app-category.music
+  extraResources:
+    - from: native-engine/build/sssketch_engine_artefacts/sssketch-engine.app
+      to: native-engine/sssketch-engine.app
+    - from: native-engine-bridge/build/sssketch_bridge_artefacts/sssketch-bridge.app
+      to: native-engine-bridge/sssketch-bridge.app
   # Deliberately a bare target name, NOT `{ target: dmg, arch: [...] }` --
   # a real, confirmed bug (not a guess) was caught by tracing
   # app-builder-lib's own computeArchToTargetNamesMap (targets/

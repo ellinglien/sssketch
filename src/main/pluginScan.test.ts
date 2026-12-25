@@ -69,6 +69,13 @@ describe('pluginDirectories', () => {
       au: ['/Library/Audio/Plug-Ins/Components', '/Users/someone/Library/Audio/Plug-Ins/Components']
     })
   })
+
+  it('on Windows, the Common Files VST3 folder and no AU', () => {
+    const dirs = pluginDirectories('C:\\Users\\someone', 'win32')
+    expect(dirs.vst3).toHaveLength(1)
+    expect(dirs.vst3[0]).toMatch(/Common Files\\VST3$/)
+    expect(dirs.au).toEqual([])
+  })
 })
 
 describe('listPluginCandidates', () => {

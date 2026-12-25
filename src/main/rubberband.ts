@@ -35,7 +35,8 @@ const CANDIDATE_PATHS = [
  * skipped the vendor step) rather than hard-failing. */
 function findRubberband(): string {
   if (app.isPackaged) {
-    const bundled = join(process.resourcesPath, 'rubberband', 'bin', 'rubberband')
+    const exe = process.platform === 'win32' ? 'rubberband.exe' : 'rubberband'
+    const bundled = join(process.resourcesPath, 'rubberband', 'bin', exe)
     if (existsSync(bundled)) return bundled
   }
   for (const path of CANDIDATE_PATHS) {

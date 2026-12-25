@@ -42,14 +42,16 @@ MODEL_SHA256="1510041dce24a2e9e84ec546807ac408ae496da6d1ed41bc3ccba649623f8e19"
 # So the download goes to a temp file and only replaces the model once its
 # sha256 matches; anything else fails the build here, loudly.
 mkdir -p "$OUT_DIR"
+# Git Bash on Windows may lack shasum; sha256sum prints the same format.
+sha256() { if command -v shasum >/dev/null; then shasum -a 256 "$@"; else sha256sum "$@"; fi; }
 TMP_FILE="$OUT_DIR/yamnet.onnx.download"
 trap 'rm -f "$TMP_FILE"' EXIT
 
 echo "vendor-yamnet: downloading $MODEL_URL"
 curl -fL --progress-bar "$MODEL_URL" -o "$TMP_FILE"
 
-if ! echo "$MODEL_SHA256  $TMP_FILE" | shasum -a 256 -c -; then
-  echo "vendor-yamnet: sha256 mismatch -- got $(shasum -a 256 "$TMP_FILE" | cut -d' ' -f1), expected $MODEL_SHA256 ($(wc -c < "$TMP_FILE" | tr -d ' ') bytes); not the pinned model (a truncated download, a Git-LFS pointer file, or a changed upstream), so it was not installed" >&2
+if ! echo "$MODEL_SHA256  $TMP_FILE" | sha256 -c -; then
+  echo "vendor-yamnet: sha256 mismatch -- got $(sha256 "$TMP_FILE" | cut -d' ' -f1), expected $MODEL_SHA256 ($(wc -c < "$TMP_FILE" | tr -d ' ') bytes); not the pinned model (a truncated download, a Git-LFS pointer file, or a changed upstream), so it was not installed" >&2
   exit 1
 fi
 

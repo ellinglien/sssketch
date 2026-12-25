@@ -1,7 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { join } from 'node:path'
-import { app } from 'electron'
+import { defaultBinaryPath, defaultBridgeBinaryPath } from './engineBinaries'
 
 export interface EngineHandle {
   process: ChildProcess
@@ -104,51 +103,6 @@ export const READINESS_TIMEOUT_MS = 45_000
  * read off. 5000ms is above every healthy spawn ever measured, so a normal
  * start logs nothing at all. */
 const READINESS_PROGRESS_INTERVAL_MS = 5_000
-
-/** Mirrors defaultBinaryPath()'s own dev-vs-packaged branch exactly, for
- * the x86_64 bridge helper (see native-engine-bridge/ and
- * docs/superpowers/specs/2026-08-01-x86-plugin-bridge-design.md). */
-function defaultBridgeBinaryPath(): string {
-  if (app.isPackaged) {
-    return join(
-      process.resourcesPath,
-      'native-engine-bridge/sssketch-bridge.app/Contents/MacOS/sssketch-bridge'
-    )
-  }
-  return join(
-    app.getAppPath(),
-    'native-engine-bridge/build/sssketch_bridge_artefacts/sssketch-bridge.app/Contents/MacOS/sssketch-bridge'
-  )
-}
-
-function defaultBinaryPath(): string {
-  // Packaged mode: the engine bundle ships as an extraResources copy (see
-  // electron-builder.yml) under the app's own Resources directory, at a path
-  // matching what that config copies it to.
-  if (app.isPackaged) {
-    return join(
-      process.resourcesPath,
-      'native-engine/sssketch-engine.app/Contents/MacOS/sssketch-engine'
-    )
-  }
-
-  // Dev-mode only — see this plan's scope note on packaging. app.getAppPath()
-  // is the Electron app's root directory; native-engine/ lives alongside src/
-  // at the repo root in dev mode.
-  //
-  // Path changed when native-engine's CMake target switched from
-  // juce_add_console_app to juce_add_gui_app (needed for real plugin editor
-  // windows, see PluginChain::openEditorWindow) — a GUI app target builds a
-  // real .app bundle on macOS instead of a bare Mach-O binary, and (for this
-  // JUCE version/generator combo, at least) drops the per-config "Debug/"
-  // subdirectory the console-app target used to have. spawn() still just
-  // execs the inner Mach-O binary directly; nothing about how the process is
-  // launched or communicated with over IPC changes.
-  return join(
-    app.getAppPath(),
-    'native-engine/build/sssketch_engine_artefacts/sssketch-engine.app/Contents/MacOS/sssketch-engine'
-  )
-}
 
 function pickEphemeralPort(): number {
   // Fixed low-numbered ports (like Phase 1 tests' 45322) risk collisions when

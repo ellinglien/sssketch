@@ -2523,7 +2523,9 @@ app.whenReady().then(async () => {
   // logging on every dev-server restart for no benefit. Failure at any
   // stage below must never be fatal to the rest of the app -- it's a
   // background convenience feature, not a load-bearing startup step.
-  if (app.isPackaged) {
+  // macOS only: releases publish a Mac update feed only (the Windows build is experimental and
+  // unpublished), so a Windows check would only ever fail.
+  if (app.isPackaged && process.platform === 'darwin') {
     // electron-updater defaults autoDownload to true -- explicitly turned
     // off here since nothing may download or install without the user
     // confirming first via the update-confirm-install handler below (see

@@ -26,6 +26,15 @@ describe('findRiffArchiveRoot', () => {
     expect(findRiffArchiveRoot('/v/LORE/cache/common/', fs)).toEqual({ ok: true, root: '/v/LORE' })
   })
 
+  it('climbs a Windows path (backslashes) up to the root', () => {
+    const fs = fsWith(['D:\\LORE'])
+    expect(findRiffArchiveRoot('D:\\LORE\\cache\\common', fs)).toEqual({
+      ok: true,
+      root: 'D:\\LORE'
+    })
+    expect(findRiffArchiveRoot('D:\\', fsWith([]))).toEqual({ ok: false, reason: 'none' })
+  })
+
   it('climbs one level from any other folder inside the root', () => {
     expect(findRiffArchiveRoot('/v/LORE/export', fsWith(['/v/LORE']))).toEqual({
       ok: true,

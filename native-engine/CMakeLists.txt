@@ -6,6 +6,10 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # compile_commands.json in the build dir, for clangd/IDE indexing. Free.
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# Windows: the static MSVC runtime, so the engine .exe runs on a machine without the Visual C++
+# redistributable. Set before JUCE's targets exist (it applies to targets created after it).
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
 include(FetchContent)
 FetchContent_Declare(
   JUCE
@@ -95,7 +99,22 @@ set_target_properties(sssketch_engine PROPERTIES
 
 # PRIVATE so this only applies to our own Source/*.cpp -- not JUCE's own
 # (much larger, third-party) codebase, which would otherwise drown this out.
-target_compile_options(sssketch_engine PRIVATE -Wall -Wextra)
+# MSVC spells the same intents differently: /W3 for the warnings, /w to silence vendored and
+# generated code, and /fp:precise for "no FMA contraction" (MSVC 2022 contracts only under
+# /fp:contract). SSSKETCH_QUIET and SSSKETCH_NO_FMA are used by the per-file options below.
+if(MSVC)
+  target_compile_options(sssketch_engine PRIVATE /W3 /utf-8 /bigobj)
+  set(SSSKETCH_QUIET "/w")
+  set(SSSKETCH_NO_FMA "/fp:precise")
+  # juce_add_gui_app links a WIN32 (no console) executable, whose entry is WinMain; main.cpp has
+  # main(). Keep the WIN32 subsystem (no console window pops up when Electron spawns it) and
+  # enter through main(). Redirected stdio still works: Electron reads stderr/stdout over pipes.
+  target_link_options(sssketch_engine PRIVATE /ENTRY:mainCRTStartup)
+else()
+  target_compile_options(sssketch_engine PRIVATE -Wall -Wextra)
+  set(SSSKETCH_QUIET "-w")
+  set(SSSKETCH_NO_FMA "-ffp-contract=off")
+endif()
 
 # zita-rev1, vendored verbatim from https://github.com/PelleJuul/zita-rev1
 # (Fons Adriaensen's FDN reverb; GPL-3-or-later, same as this repo's own
@@ -111,7 +130,7 @@ set(SSSKETCH_VENDORED_SOURCES
   Source/dsp/zita-rev1/reverb.cpp
   Source/dsp/zita-rev1/pareq.cpp
 )
-set_source_files_properties(${SSSKETCH_VENDORED_SOURCES} PROPERTIES COMPILE_OPTIONS "-w")
+set_source_files_properties(${SSSKETCH_VENDORED_SOURCES} PROPERTIES COMPILE_OPTIONS "${SSSKETCH_QUIET}")
 target_sources(sssketch_engine PRIVATE ${SSSKETCH_VENDORED_SOURCES})
 
 # The Faust DSPs compiled to C++ (Source/dsp/faust/generated/*.h, committed; regenerated and
@@ -124,18 +143,18 @@ target_sources(sssketch_engine PRIVATE ${SSSKETCH_VENDORED_SOURCES})
 set(SSSKETCH_FAUST_GENERATED_SOURCES
   Source/dsp/faust/FaustDsps.cpp
 )
-set_source_files_properties(${SSSKETCH_FAUST_GENERATED_SOURCES} PROPERTIES COMPILE_OPTIONS "-w;-ffp-contract=off")
+set_source_files_properties(${SSSKETCH_FAUST_GENERATED_SOURCES} PROPERTIES COMPILE_OPTIONS "${SSSKETCH_QUIET};${SSSKETCH_NO_FMA}")
 target_sources(sssketch_engine PRIVATE ${SSSKETCH_FAUST_GENERATED_SOURCES})
 
 # The master stage's biquads (Web Audio's BiquadFilterNode as Chromium runs it): no FMA either,
 # so their output is the same on every machine (MasterGlueToneTests' golden from the web).
-set_source_files_properties(Source/MasterTone.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+set_source_files_properties(Source/MasterTone.cpp PROPERTIES COMPILE_OPTIONS "${SSSKETCH_NO_FMA}")
 # The drum-keyed pump multiplies each pumped channel by pump.dsp's gain here rather than in the
 # generated code (DrumPump.h): no FMA, so it is the .dsp's own float multiply, to the bit.
-set_source_files_properties(Source/DrumPump.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+set_source_files_properties(Source/DrumPump.cpp PROPERTIES COMPILE_OPTIONS "${SSSKETCH_NO_FMA}")
 # The dub echo (DubDelay.h): the web's DelayNode interpolation and feedback in float, and its
 # biquads -- no FMA, so DubDelayBusTests' golden from Chrome holds on every machine.
-set_source_files_properties(Source/DubDelay.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+set_source_files_properties(Source/DubDelay.cpp PROPERTIES COMPILE_OPTIONS "${SSSKETCH_NO_FMA}")
 
 target_sources(sssketch_engine PRIVATE
   Source/Main.cpp
@@ -144,9 +163,9 @@ target_sources(sssketch_engine PRIVATE
   Source/SharedRingBuffer.cpp
   Source/SharedRingBufferTests.cpp
   Source/SharedAudioChannel.cpp
-  Source/SharedAudioChannelTests.cpp
+  $<$<NOT:$<PLATFORM_ID:Windows>>:Source/SharedAudioChannelTests.cpp>
   Source/BridgeClient.cpp
-  Source/BridgeClientTests.cpp
+  $<$<NOT:$<PLATFORM_ID:Windows>>:Source/BridgeClientTests.cpp>
   Source/PluginChain.cpp
   Source/PluginChainTests.cpp
   Source/ChannelChainRegistry.cpp
@@ -224,7 +243,7 @@ target_compile_definitions(sssketch_engine PRIVATE
   JUCE_USE_CURL=0
   JUCE_WEB_BROWSER=0
   JUCE_PLUGINHOST_VST3=1
-  JUCE_PLUGINHOST_AU=1
+  $<$<PLATFORM_ID:Darwin>:JUCE_PLUGINHOST_AU=1>
   # Enables MessageManager::runDispatchLoopUntil(). Needed by --serve's polling
   # loop in Main.cpp: MessageManager::runDispatchLoop() is backed by [NSApp run]
   # on macOS, which depends on a full Aqua/WindowServer session that a plain

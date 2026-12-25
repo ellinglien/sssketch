@@ -2,7 +2,11 @@
 #pragma once
 #include "SharedRingBuffer.h"
 #include <juce_core/juce_core.h>
-#include <semaphore.h>
+#if defined(_WIN32)
+namespace sssketch { using sem_t = void; } // no bridge on Windows: SharedAudioChannel.cpp stubs it out
+#else
+ #include <semaphore.h>
+#endif
 #include <memory>
 
 namespace sssketch

@@ -1,0 +1,75 @@
+# .github/workflows/windows-build.yml
+#
+# Experimental Windows build: an unsigned x64 installer uploaded as a workflow artifact, never a
+# release. Runs by hand (Actions tab, "Run workflow") or on a push to the `windows` branch.
+# Nothing here touches release.yml, tags or the published update feed.
+name: Windows build (experimental)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - windows
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Cache native engine build
+        uses: actions/cache@v4
+        with:
+          path: native-engine/build
+          key: native-engine-windows-x64-juce-8.0.4-${{ hashFiles('native-engine/CMakeLists.txt', 'native-engine/Source/**') }}
+
+      # Visual Studio generator (multi-config): --config picks Release. CMakeLists pins the
+      # output to build/sssketch_engine_artefacts/sssketch-engine.exe for every config.
+      - name: Build native engine
+        working-directory: native-engine
+        run: |
+          cmake -B build -A x64
+          cmake --build build --config Release --parallel
+
+      # Informational for now: the Faust goldens were made by clang and may not match MSVC to
+      # the bit. A failure here is worth reading, not a reason to withhold the installer.
+      - name: Engine tests
+        continue-on-error: true
+        run: native-engine/build/sssketch_engine_artefacts/sssketch-engine.exe --test
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      # Informational too: many tests build POSIX paths by hand.
+      - name: Test
+        continue-on-error: true
+        run: npx vitest run
+
+      - name: Vendor rubberband
+        run: bash scripts/vendor-rubberband-windows.sh
+
+      - name: Vendor YAMNet
+        run: bash scripts/vendor-yamnet.sh
+
+      - name: Build installer
+        run: |
+          npx electron-vite build
+          npx electron-builder --win --x64 --publish never
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: sssketch-windows-x64
+          path: dist/*-setup.exe
+          if-no-files-found: error
+          retention-days: 30

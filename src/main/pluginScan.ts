@@ -1,9 +1,9 @@
 // src/main/pluginScan.ts
 import { spawn } from 'node:child_process'
 import { readdirSync, existsSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, win32 } from 'node:path'
 import { homedir } from 'node:os'
-import { app } from 'electron'
+import { defaultBinaryPath, defaultBridgeBinaryPath } from './engineBinaries'
 
 export interface ScannedPlugin {
   name: string
@@ -37,7 +37,12 @@ export interface PluginDirectories {
   au: string[]
 }
 
-export function pluginDirectories(home: string): PluginDirectories {
+export function pluginDirectories(home: string, platform = process.platform): PluginDirectories {
+  // Windows: VST3 only, in Common Files (JUCE's own default VST3 search path there); no AU.
+  if (platform === 'win32') {
+    const common = process.env.CommonProgramFiles ?? 'C:\\Program Files\\Common Files'
+    return { vst3: [win32.join(common, 'VST3')], au: [] }
+  }
   return {
     vst3: ['/Library/Audio/Plug-Ins/VST3', join(home, 'Library/Audio/Plug-Ins/VST3')],
     au: ['/Library/Audio/Plug-Ins/Components', join(home, 'Library/Audio/Plug-Ins/Components')]
@@ -98,44 +103,6 @@ export function getMtimeMs(path: string): number | null {
   } catch {
     return null
   }
-}
-
-function defaultBinaryPath(): string {
-  // Mirrors engineProcess.ts's own defaultBinaryPath() dev-vs-packaged
-  // branch exactly. Packaged mode: the engine bundle ships as an
-  // extraResources copy (see electron-builder.yml) under the app's own
-  // Resources directory. This function previously always used the dev-mode
-  // path below, even when packaged -- meaning every scan candidate spawned
-  // against a nonexistent binary in a packaged build, and a full plugin scan
-  // silently found nothing.
-  if (app.isPackaged) {
-    return join(
-      process.resourcesPath,
-      'native-engine/sssketch-engine.app/Contents/MacOS/sssketch-engine'
-    )
-  }
-  return join(
-    app.getAppPath(),
-    'native-engine/build/sssketch_engine_artefacts/sssketch-engine.app/Contents/MacOS/sssketch-engine'
-  )
-}
-
-/** Mirrors engineProcess.ts's own defaultBridgeBinaryPath() -- kept as a
- * separate, independently-resolved function here rather than imported,
- * matching this file's own existing convention of resolving its engine
- * binary path locally (defaultBinaryPath above) instead of sharing
- * engineProcess.ts's. */
-function defaultBridgeBinaryPath(): string {
-  if (app.isPackaged) {
-    return join(
-      process.resourcesPath,
-      'native-engine-bridge/sssketch-bridge.app/Contents/MacOS/sssketch-bridge'
-    )
-  }
-  return join(
-    app.getAppPath(),
-    'native-engine-bridge/build/sssketch_bridge_artefacts/sssketch-bridge.app/Contents/MacOS/sssketch-bridge'
-  )
 }
 
 export interface ScanOneOptions {

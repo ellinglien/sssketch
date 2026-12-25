@@ -470,6 +470,17 @@ int main(int argc, char* argv[])
     // component instantiation hangs indefinitely instead of failing.
     const juce::ScopedJuceInitialiser_GUI juceInit;
 
+   #if JUCE_WINDOWS
+    // JUCE logs through OutputDebugString on Windows, which no pipe sees. Electron reads the
+    // readiness line ("serving on ...") from stderr, and CI reads --test's results there.
+    struct StderrLogger : juce::Logger
+    {
+        void logMessage(const juce::String& m) override { std::cerr << m.toRawUTF8() << std::endl; }
+    };
+    static StderrLogger stderrLogger;
+    juce::Logger::setCurrentLogger(&stderrLogger);
+   #endif
+
     if (argc > 1 && juce::String(argv[1]) == "--test")
         return runUnitTests(argc > 2 ? juce::String(argv[2]) : juce::String());
 
