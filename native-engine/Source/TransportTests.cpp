@@ -927,9 +927,9 @@ namespace sssketch
                 // 0.25s, which at 512 samples per callback (0.011610 bar)
                 // wraps partway through the 22nd block -- far enough in to
                 // watch nothing happen first.
-                constexpr double kBpm = 240.0;
-                constexpr double kLoopBars = 0.25;
-                constexpr int kBlock = 512;
+                static constexpr double kBpm = 240.0;
+                static constexpr double kLoopBars = 0.25;
+                static constexpr int kBlock = 512;
                 const double blockBars = (double) kBlock / 44100.0; // secPerBar == 1.0
 
                 auto tone = writeConstantToneWav("sssketch_transport_stage.wav", 44100);
