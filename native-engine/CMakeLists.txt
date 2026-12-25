@@ -104,6 +104,8 @@ set_target_properties(sssketch_engine PROPERTIES
 # /fp:contract). SSSKETCH_QUIET and SSSKETCH_NO_FMA are used by the per-file options below.
 if(MSVC)
   target_compile_options(sssketch_engine PRIVATE /W3 /utf-8 /bigobj)
+  # M_PI and friends (the vendored zita-rev1 uses them): MSVC's <cmath> hides them without this.
+  target_compile_definitions(sssketch_engine PRIVATE _USE_MATH_DEFINES)
   set(SSSKETCH_QUIET "/w")
   set(SSSKETCH_NO_FMA "/fp:precise")
   # juce_add_gui_app links a WIN32 (no console) executable, whose entry is WinMain; main.cpp has
