@@ -546,7 +546,10 @@ const GOLDEN_BAKES: Record<number, { wav: string; native: Record<string, string>
 function engineArch(): string {
   const binary = join(
     process.cwd(),
-    'native-engine/build/sssketch_engine_artefacts/sssketch-engine.app/Contents/MacOS/sssketch-engine'
+    'native-engine/build/sssketch_engine_artefacts/' +
+      (process.platform === 'win32'
+        ? 'sssketch-engine.exe'
+        : 'sssketch-engine.app/Contents/MacOS/sssketch-engine')
   )
   if (!existsSync(binary)) return process.arch
   const head = readFileSync(binary).subarray(0, 8)

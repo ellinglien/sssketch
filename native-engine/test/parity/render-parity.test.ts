@@ -22,7 +22,10 @@ const { renderStretched } = await import('../../../src/main/rubberband')
 // Debug artefact location confirmed throughout Phase 0/1.
 const ENGINE_BINARY = join(
   __dirname,
-  '../../build/sssketch_engine_artefacts/sssketch-engine.app/Contents/MacOS/sssketch-engine'
+  '../../build/sssketch_engine_artefacts/' +
+    (process.platform === 'win32'
+      ? 'sssketch-engine.exe'
+      : 'sssketch-engine.app/Contents/MacOS/sssketch-engine')
 )
 
 function writeToneWav(path: string, durationSec: number, sampleRate = 44100): void {

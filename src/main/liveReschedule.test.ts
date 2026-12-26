@@ -10,7 +10,10 @@ const ENGINE_BINARY =
   process.env.SSSKETCH_ENGINE_BINARY ??
   join(
     __dirname,
-    '../../native-engine/build/sssketch_engine_artefacts/sssketch-engine.app/Contents/MacOS/sssketch-engine'
+    '../../native-engine/build/sssketch_engine_artefacts/' +
+      (process.platform === 'win32'
+        ? 'sssketch-engine.exe'
+        : 'sssketch-engine.app/Contents/MacOS/sssketch-engine')
   )
 const TEST_PORT = 45323 // distinct from Phase 1's ipc-roundtrip.test.ts's 45322
 

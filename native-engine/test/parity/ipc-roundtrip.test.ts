@@ -6,7 +6,10 @@ import { join } from 'node:path'
 
 const ENGINE_BINARY = join(
   __dirname,
-  '../../build/sssketch_engine_artefacts/sssketch-engine.app/Contents/MacOS/sssketch-engine'
+  '../../build/sssketch_engine_artefacts/' +
+    (process.platform === 'win32'
+      ? 'sssketch-engine.exe'
+      : 'sssketch-engine.app/Contents/MacOS/sssketch-engine')
 )
 const TEST_PORT = 45322 // fixed dev port, matches the design doc's single-connection assumption
 

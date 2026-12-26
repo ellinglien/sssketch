@@ -14,7 +14,10 @@ import {
 
 const realBinaryPath = join(
   dirname(fileURLToPath(import.meta.url)),
-  '../../native-engine/build/sssketch_engine_artefacts/sssketch-engine.app/Contents/MacOS/sssketch-engine'
+  '../../native-engine/build/sssketch_engine_artefacts/' +
+    (process.platform === 'win32'
+      ? 'sssketch-engine.exe'
+      : 'sssketch-engine.app/Contents/MacOS/sssketch-engine')
 )
 
 const realBridgeBinaryPath = join(
@@ -64,7 +67,7 @@ describe('isAuCandidate', () => {
 // ~/Library/Audio/Plug-Ins. The scan reads both roots.
 describe('pluginDirectories', () => {
   it('lists the system folders first, then the home folders, for both formats', () => {
-    expect(pluginDirectories('/Users/someone')).toEqual({
+    expect(pluginDirectories('/Users/someone', 'darwin')).toEqual({
       vst3: ['/Library/Audio/Plug-Ins/VST3', '/Users/someone/Library/Audio/Plug-Ins/VST3'],
       au: ['/Library/Audio/Plug-Ins/Components', '/Users/someone/Library/Audio/Plug-Ins/Components']
     })

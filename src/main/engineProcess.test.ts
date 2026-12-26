@@ -26,7 +26,10 @@ const realBinaryPath =
   process.env.SSSKETCH_ENGINE_BINARY ??
   join(
     dirname(fileURLToPath(import.meta.url)),
-    '../../native-engine/build/sssketch_engine_artefacts/sssketch-engine.app/Contents/MacOS/sssketch-engine'
+    '../../native-engine/build/sssketch_engine_artefacts/' +
+      (process.platform === 'win32'
+        ? 'sssketch-engine.exe'
+        : 'sssketch-engine.app/Contents/MacOS/sssketch-engine')
   )
 
 let handle: EngineHandle | undefined
