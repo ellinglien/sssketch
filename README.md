@@ -18,6 +18,7 @@ AI disclosure: this codebase is AI-generated. See [AI_DISCLOSURE.md](AI_DISCLOSU
 ## What you need
 
 - **A Mac** running macOS 12 (Monterey) or newer. Both kinds of chip work: Apple Silicon and Intel each have their own download (see [Installing](#installing)).
+  On Windows, there's an untested preview (see [Windows](#windows-experimental)).
 - **An Endlesss account**, really. You can drag any stems in without one, but importing, discover and radio all work from your riff library, and the easy way to fill that is to log into Endlesss and sync your jams.
 - **LORE** is optional. If you already have an [OUROVEON](https://github.com/OUROcorp/OUROVEON) LORE archive of your jams, sssketch can read it directly: gear menu → `change riff archive location…`, then pick the archive folder (the one with `cache/common/warehouse.db3` inside; if you pick a folder one level off, sssketch finds it). `use sssketch's own library` in the same menu switches back.
 
@@ -120,6 +121,15 @@ Drag `sssketch.app` from the `.dmg` into Applications to install. The app is sig
 notarized, so Gatekeeper should open it normally after you approve opening an app downloaded from the internet.
 
 **Uninstalling:** drag `sssketch.app` to the Trash. That leaves your stuff where it is (see [Where your stuff lives](#where-your-stuff-lives)): delete `~/Music/sssketch` if you want your sketches and riff library gone, and `~/Library/Application Support/sssketch` for the settings and the synced audio, which is usually the big one.
+
+### Windows (experimental)
+
+There's a [preview for Windows](../../releases/tag/windows-preview) (Windows 10 or 11, 64-bit). Nobody has tried it on a real Windows PC yet, so expect rough edges, and please [tell us](../../issues) what breaks.
+
+- It isn't signed, so Windows warns that it's from an unknown publisher: click **More info**, then **Run anyway**.
+- No automatic updates. Download it again for a newer version.
+- VST3 plugins only (no AU), found in `C:\Program Files\Common Files\VST3`.
+- The phone remote can't play stems yet, and Ableton and REAPER export haven't been checked there.
 
 ## Known issues
 
