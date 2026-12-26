@@ -4,7 +4,7 @@ sssketch takes rifffs from [Endlesss](https://endlesss.fm/), helps you arrange t
 
 It's a desktop app for macOS, built on Electron with a real-time native audio engine (JUCE) for playback and (basic) plugin hosting.
 
-**Status:** early beta. Expect rough edges — see [Known issues](#known-issues).
+**Status:** early beta. Expect rough edges.
 
 This app isn't affiliated with or endorsed by Endlesss or Hablab London. Use at your own risk. AI disclosure: this codebase is AI-generated, see [AI_DISCLOSURE.md](AI_DISCLOSURE.md). The latest unreleased work is in the [changelog](CHANGELOG.md).
 
