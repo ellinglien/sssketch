@@ -39,11 +39,12 @@ against the live bottle CDN rather than guessing:
      `sonoma` bottle intact. So a missing platform tag in the JSON API is
      NOT the same as "no Intel bottle exists": `bottle_url_for_platform`
      below falls back through earlier *rebuilds of the same version*
-     (same sources, same ABI -- never an earlier version, which could
-     change a dylib's compatibility version out from under its
-     dependents). If even rebuild 0 has no Intel bottle, that IS the end
-     of the line for that dependency and this fails loudly rather than
-     quietly shipping something broken -- see the error message.
+     (same sources, same ABI) first. Since 2026-12 some formulae (lame
+     4.1, mpg123 1.34.1) have new versions with no Intel bottle in any
+     rebuild, so it then falls back to the newest older version that has
+     one: the dependents' Intel bottles are just as old, so that is the
+     version they were built against. If no version has one, this fails
+     loudly rather than quietly shipping something broken.
 
 Usage: python3 scripts/fetch-x64-rubberband.py <output-dir>
 Prints the path to the final, working, relocated rubberband binary on
@@ -87,6 +88,22 @@ def ghcr_manifest(formula, tag, token):
         return json.load(r)
 
 
+def ghcr_tags(formula, token):
+    req = urllib.request.Request(
+        f"{GHCR_REPO}/{formula}/tags/list", headers={"Authorization": f"Bearer {token}"}
+    )
+    with urllib.request.urlopen(req) as r:
+        return json.load(r).get("tags", [])
+
+
+def version_key(tag):
+    """'1.34.1_2-1' -> ((1, 34, 1), 2, 1), for newest-first sorting of GHCR bottle tags."""
+    head, _, rebuild = tag.partition("-")
+    version, _, revision = head.partition("_")
+    nums = tuple(int(p) if p.isdigit() else 0 for p in version.split("."))
+    return nums, int(revision or 0), int(rebuild or 0)
+
+
 def base_bottle_tag(data):
     """Homebrew's GHCR tag for a formula's current *source* version, with no
     rebuild suffix: `<version>` normally, `<version>_<revision>` when the
@@ -111,6 +128,11 @@ def bottle_url_for_platform(formula, data, token):
     rebuild = data["bottle"]["stable"].get("rebuild", 0)
     # Newest earlier rebuild first, then the original (suffix-less) bottle.
     candidates = [f"{base_tag}-{n}" for n in range(rebuild - 1, 0, -1)] + [base_tag]
+    # Then older versions, newest first. Homebrew stopped Intel bottles for every formula around
+    # the same time (lame 4.1 and mpg123 1.34.1, 2026-12, have none), so the newest Intel bottle of
+    # each formula in the closure was built against the newest Intel bottles of its dependencies.
+    older = [t for t in ghcr_tags(formula, token) if version_key(t) < version_key(base_tag)]
+    candidates += sorted(older, key=version_key, reverse=True)
     for tag in candidates:
         try:
             index = ghcr_manifest(formula, tag, token)
@@ -120,7 +142,7 @@ def bottle_url_for_platform(formula, data, token):
             annotations = entry.get("annotations", {})
             # e.g. "1.33.7.sonoma" on rebuild 0, "1.33.7.sonoma.2" on rebuild 2
             ref = annotations.get("org.opencontainers.image.ref.name", "")
-            prefix = f"{base_tag}.{PLATFORM_TAG}"
+            prefix = f"{tag.partition('-')[0]}.{PLATFORM_TAG}"
             if ref != prefix and not ref.startswith(f"{prefix}."):
                 continue
             digest = annotations.get("sh.brew.bottle.digest")
@@ -144,8 +166,7 @@ def fetch_bottle(formula, root):
         )
     if fallback_tag:
         print(
-            f"  {formula}: current bottle has no {PLATFORM_TAG}; falling back to the same "
-            f"version's earlier rebuild {fallback_tag}",
+            f"  {formula}: current bottle has no {PLATFORM_TAG}; falling back to {fallback_tag}",
             file=sys.stderr,
         )
     req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
