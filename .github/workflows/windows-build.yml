@@ -70,6 +70,21 @@ jobs:
           npx electron-vite build
           npx electron-builder --win --x64 --publish never
 
+      # What the installer carries, and that the packaged engine starts and says it is ready
+      # on stderr (Electron's spawnEngine waits for exactly that line).
+      - name: Check the packaged app
+        run: |
+          R=dist/win-unpacked/resources
+          for f in native-engine/sssketch-engine.exe rubberband/bin/rubberband.exe rubberband/bin/sndfile.dll yamnet/yamnet.onnx; do
+            test -f "$R/$f" || { echo "missing: $f"; exit 1; }
+          done
+          "$R/native-engine/sssketch-engine.exe" --serve 45999 2> engine.log &
+          PID=$!
+          for i in $(seq 1 30); do grep -q "serving on 127.0.0.1:45999" engine.log && break; sleep 1; done
+          kill $PID 2>/dev/null || true
+          cat engine.log
+          grep -q "serving on 127.0.0.1:45999" engine.log
+
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
