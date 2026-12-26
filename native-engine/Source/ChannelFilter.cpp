@@ -123,6 +123,13 @@ namespace sssketch
     {
         if (numSamples <= 0 || left == nullptr || right == nullptr || preparedSampleRate <= 0.0)
             return;
+   #if JUCE_INTEL
+    // Denormals in the filter's state are flushed by the CPU, per sample, while this runs --
+    // not by JUCE's snapToZero() once per block: on Intel that zeroes anything under 1e-8, so
+    // the output depended on how the host split its blocks (on Apple Silicon it is a no-op,
+    // and this guard is left out there so that output stays as it was, to the bit).
+    const juce::ScopedNoDenormals noDenormals;
+   #endif
 
         int i = 0;
         while (i < numSamples)
@@ -143,12 +150,5 @@ namespace sssketch
             }
             i += chunk;
         }
-
-        // Flushes denormals out of the filter's state once per block. A
-        // channel that has gone silent under a resonant filter otherwise
-        // leaves denormal residue circulating in the state variables, which
-        // on some CPUs costs orders of magnitude more per sample than normal
-        // arithmetic -- the classic "silence is expensive" real-time trap.
-        filter.snapToZero();
     }
 }

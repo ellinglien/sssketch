@@ -545,8 +545,12 @@ update check is macOS-only in `index.ts`). Nobody has run it on a Windows machin
   BridgeClient already treats as "bridging unavailable"); its tests and BridgeClient's are left out.
 - VST3s are scanned in `%CommonProgramFiles%\VST3` (`pluginDirectories`).
 - rubberband is Breakfast Quay's prebuilt CLI (`scripts/vendor-rubberband-windows.sh`, pinned).
-- MSVC flags: `/fp:precise` stands in for `-ffp-contract=off`; whether the Faust goldens hold to
-  the bit under MSVC is unknown (the CI step is informational).
+- MSVC flags: `/fp:precise` stands in for `-ffp-contract=off`; the Faust goldens hold to the bit
+  under MSVC (FaustStageTests pass on the runner). The CI test steps are still informational.
+- Engine tests that write a stem path into hand-made JSON must escape it (Windows backslashes).
+- Intel (Windows and Intel Macs): JUCE's `snapToZero()` zeroes filter state under 1e-8 there
+  (a no-op on Apple Silicon), which made the filters' output depend on block size. ChannelFilter
+  and the riser flush denormals with `ScopedNoDenormals` under `JUCE_INTEL` instead.
 - Known untested risk: Windows refuses to rename over a file another process holds open
   (antivirus, an indexer), and much of the app writes a temporary and renames it over.
 

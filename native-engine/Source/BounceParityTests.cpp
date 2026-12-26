@@ -172,7 +172,7 @@ namespace sssketch
         /** One stem as buildEngineProject sends it: a 1-bar file tiled over 3 bars. */
         static juce::String stem(const juce::String& key, const juce::File& file, const juce::String& extra)
         {
-            return R"({"stemKey":")" + key + R"(","resolvedPath":")" + file.getFullPathName()
+            return R"({"stemKey":")" + key + R"(","resolvedPath":")" + file.getFullPathName().replace("\\", "\\\\") /* a JSON string: Windows paths */
                  + R"(","durationSec":1,"barLength":1,"playedBars":3,"leftCropBars":0,"offsetSteps":0,)"
                  + R"("startBarOverride":-1,"volume":0.9,"muted":false,"muteRegions":[],"oneShot":false,)"
                  + R"("trimStartSec":0,"trimEndSec":-1)" + extra + "}";
@@ -454,7 +454,7 @@ namespace sssketch
                     const juce::String r = role.isEmpty() ? juce::String() : R"(,"pumpRole":")" + role + "\"";
                     const juce::String p = pan == 0.0 ? juce::String() : R"(,"pan":)" + juce::String(pan);
                     const juce::String t = (send > 0.0 || throwing) ? toolkit(send, throwing) : juce::String();
-                    return R"({"stemKey":")" + key + R"(","resolvedPath":")" + file.getFullPathName()
+                    return R"({"stemKey":")" + key + R"(","resolvedPath":")" + file.getFullPathName().replace("\\", "\\\\") /* a JSON string: Windows paths */
                          + R"(","durationSec":1,"barLength":1,"playedBars":40,"leftCropBars":0,"offsetSteps":0,)"
                          + R"("startBarOverride":-1,"volume":0.5,"muted":false,"muteRegions":[],"oneShot":false,)"
                          + R"("trimStartSec":0,"trimEndSec":-1)" + r + p + t + "}";

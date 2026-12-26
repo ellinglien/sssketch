@@ -349,7 +349,8 @@ namespace sssketch
                 {
                     const auto other = render([size] { return size; });
                     expect(sameBits(other.l, reference.l) && sameBits(other.r, reference.r),
-                           "blocks of " + juce::String(size) + " differ from 512");
+                           "blocks of " + juce::String(size) + " differ from 512 by up to "
+                               + juce::String(std::max(maxAbsDiff(other.l, reference.l), maxAbsDiff(other.r, reference.r))));
                 }
                 std::mt19937 rng(5);
                 std::uniform_int_distribution<int> size(1, 5000);
@@ -508,7 +509,8 @@ namespace sssketch
                 {
                     const auto other = renderEngine(project, kTotal, [size] { return size; });
                     expect(sameBits(other.l, reference.l) && sameBits(other.r, reference.r),
-                           "blocks of " + juce::String(size) + " differ from the export");
+                           "blocks of " + juce::String(size) + " differ from the export by up to "
+                               + juce::String(std::max(maxAbsDiff(other.l, reference.l), maxAbsDiff(other.r, reference.r))));
                 }
                 std::mt19937 rng(9);
                 std::uniform_int_distribution<int> size(1, 3000);

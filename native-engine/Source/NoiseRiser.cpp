@@ -195,6 +195,13 @@ namespace sssketch
             return false;
         if (!std::isfinite(riser.startBar) || !(riser.lengthBars > 0.0))
             return false;
+   #if JUCE_INTEL
+    // Denormals in the filter's state are flushed by the CPU, per sample, while this runs --
+    // not by JUCE's snapToZero() once per block: on Intel that zeroes anything under 1e-8, so
+    // the output depended on how the host split its blocks (on Apple Silicon it is a no-op,
+    // and this guard is left out there so that output stays as it was, to the bit).
+    const juce::ScopedNoDenormals noDenormals;
+   #endif
 
         const double startSec = riser.startBar * secPerBar;
         const double lengthSec = riser.lengthBars * secPerBar;
@@ -322,11 +329,6 @@ namespace sssketch
             outR[i] += (float) (r * gain);
         }
 
-        // Same "silence is expensive" denormal flush ChannelFilter::process
-        // ends with -- a resonant bandpass fed nothing leaves denormal
-        // residue circulating in its state variables, which on some CPUs
-        // costs orders of magnitude more per sample than real arithmetic.
-        filter.snapToZero();
         return sounded;
     }
 }

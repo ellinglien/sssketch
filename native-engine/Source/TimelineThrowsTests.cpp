@@ -89,7 +89,7 @@ namespace sssketch
             const juce::String sound = withThrow ? R"({"room":"cavern","dub":{"delayBeats":0.75,"feedback":0.55}})"
                                                  : R"({"room":"cavern"})";
             const auto stem = [](const juce::String& key, const juce::File& file, const juce::String& extra, double pan) {
-                return R"({"stemKey":")" + key + R"(","resolvedPath":")" + file.getFullPathName()
+                return R"({"stemKey":")" + key + R"(","resolvedPath":")" + file.getFullPathName().replace("\\", "\\\\") /* a JSON string: Windows paths */
                     + R"(","durationSec":1,"barLength":1,"playedBars":6,"leftCropBars":1,"offsetSteps":0,)"
                     + R"("startBarOverride":-1,"volume":1,"muted":false,"muteRegions":[],"oneShot":false,)"
                     + R"("trimStartSec":0,"trimEndSec":-1,"pan":)" + juce::String(pan) + extra + "}";
