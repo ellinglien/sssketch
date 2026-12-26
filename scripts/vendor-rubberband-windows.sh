@@ -17,7 +17,8 @@ trap 'rm -rf "$TMP"' EXIT
 
 curl -fsSL "$URL" -o "$TMP/rb.zip"
 echo "$SHA256  $TMP/rb.zip" | sha256sum -c -
-unzip -q "$TMP/rb.zip" -d "$TMP"
+# Git Bash on the Windows runners has no unzip; Python does.
+if command -v unzip >/dev/null; then unzip -q "$TMP/rb.zip" -d "$TMP"; else python -m zipfile -e "$TMP/rb.zip" "$TMP"; fi
 SRC="$TMP/rubberband-4.0.0-gpl-executable-windows"
 
 rm -rf "$REPO_ROOT/resources/rubberband"
