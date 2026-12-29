@@ -8,6 +8,10 @@ It's a desktop app for macOS, built on Electron with a real-time native audio en
 
 This app isn't affiliated with or endorsed by Endlesss or Hablab London. Use at your own risk. AI disclosure: this codebase is AI-generated, see [AI_DISCLOSURE.md](AI_DISCLOSURE.md). The latest unreleased work is in the [changelog](CHANGELOG.md).
 
+**Watch the walkthrough** (28 min):
+
+[![sssketch walkthrough on YouTube](https://img.youtube.com/vi/m5ecbPhgrgw/maxresdefault.jpg)](https://www.youtube.com/watch?v=m5ecbPhgrgw)
+
 ![sssketch arranger view](docs/screenshots/app.png)
 
 ## Installing
