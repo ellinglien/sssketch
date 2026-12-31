@@ -1064,13 +1064,18 @@ export async function listJams(fetchImpl: FetchLike = fetch): Promise<RiffLibrar
     return []
   }
 
-  return Promise.all(
-    (body.rows ?? []).map(async (row) => ({
+  const rows = body.rows ?? []
+  const jams = await Promise.all(
+    rows.map(async (row) => ({
       jamCID: row.id,
       name: await fetchJamDisplayName(row.id, session, fetchImpl),
       lastRiffTime: 0
     }))
   )
+  // The solo jam is the account's own db (its id is the username), which the membership view
+  // doesn't list: without this it was never shown or synced (LORE adds it the same way).
+  if (rows.some((row) => row.id === username)) return jams
+  return [{ jamCID: username, name: username, lastRiffTime: 0 }, ...jams]
 }
 
 interface RawRiffListRow {

@@ -339,7 +339,7 @@ export function LibraryBrowser({
   const [syncedJams, setSyncedJams] = useState<RiffLibraryJam[]>([])
   const [membershipJams, setMembershipJams] = useState<RiffLibraryJam[] | null>(null)
   // The account's own personal jam -- by Endlesss convention, every account
-  // has exactly one private jam named identically to its own username,
+  // has exactly one private jam whose id is its own username,
   // distinct from any group jams it has joined. Tracked separately from
   // membershipJams (rather than just filtering membershipJams inline
   // wherever needed) since the auto-sync effect below needs it as a stable
@@ -724,17 +724,14 @@ export function LibraryBrowser({
         // Full membership list -- every jam the account has ever joined or
         // participated in (per endlesssListJams' own contract), not narrowed
         // down. Separately, still pick out the account's own private jam
-        // (name equality against the logged-in username, case-insensitive/
-        // trimmed) purely so it -- along with Shared Feed -- can be pinned
+        // (its jamCID is the username) purely so it -- along with Shared Feed -- can be pinned
         // to the top of the sidebar and auto-synced on login (see ownJam's
         // own doc comment above and the two auto-sync effects further
         // down); it stays IN the full list too, not pulled out of it.
-        const needle = authStatus.username.trim().toLowerCase()
-        setOwnJam(
-          needle === ''
-            ? null
-            : (liveJams.find((j) => j.name.trim().toLowerCase() === needle) ?? null)
-        )
+        // The solo jam's id is the username (endlesssListJams always lists it); a joined jam
+        // merely named like the username is not it.
+        const username = authStatus.username
+        setOwnJam(username === '' ? null : (liveJams.find((j) => j.jamCID === username) ?? null))
         setMembershipJams([...sharedFeedEntries, ...liveJams])
       })
       .catch((err) => {

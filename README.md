@@ -16,10 +16,10 @@ This app isn't affiliated with or endorsed by Endlesss or Hablab London. Use at 
 
 ## Installing
 
-Latest version: **1.8.0** (macOS 12 or newer)
+Latest version: **1.8.1** (macOS 12 or newer)
 
-- [**sssketch-1.8.0-arm64.dmg**](https://github.com/ellinglien/sssketch/releases/download/v1.8.0/sssketch-1.8.0-arm64.dmg) — Apple Silicon (M1/M2/M3/M4)
-- [**sssketch-1.8.0-x64.dmg**](https://github.com/ellinglien/sssketch/releases/download/v1.8.0/sssketch-1.8.0-x64.dmg) — Intel (most Macs from 2020 or earlier)
+- [**sssketch-1.8.1-arm64.dmg**](https://github.com/ellinglien/sssketch/releases/download/v1.8.1/sssketch-1.8.1-arm64.dmg) — Apple Silicon (M1 or newer)
+- [**sssketch-1.8.1-x64.dmg**](https://github.com/ellinglien/sssketch/releases/download/v1.8.1/sssketch-1.8.1-x64.dmg) — Intel (most Macs from 2020 or earlier)
 
 Not sure which? Apple menu → About This Mac names the chip. Picking the wrong one does no harm: it just won't open.
 

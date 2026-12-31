@@ -396,7 +396,10 @@ describe('endlesssApi jam listing', () => {
       throw new Error(`unexpected URL: ${url}`)
     })
     const jams = await listJams(fakeFetch as typeof fetch)
-    expect(jams).toEqual([{ jamCID: 'jam_abc', name: 'My Cool Jam', lastRiffTime: 0 }])
+    expect(jams).toEqual([
+      { jamCID: 'elling', name: 'elling', lastRiffTime: 0 },
+      { jamCID: 'jam_abc', name: 'My Cool Jam', lastRiffTime: 0 }
+    ])
     expect(calls[0]).toBe(
       'https://data.endlesss.fm/user_appdata$elling/_design/membership/_view/getMembership'
     )
@@ -416,7 +419,29 @@ describe('endlesssApi jam listing', () => {
       return new Response('not found', { status: 404 })
     })
     const jams = await listJams(fakeFetch as typeof fetch)
-    expect(jams).toEqual([{ jamCID: 'jam_abc', name: 'jam_abc', lastRiffTime: 0 }])
+    expect(jams).toEqual([
+      { jamCID: 'elling', name: 'elling', lastRiffTime: 0 },
+      { jamCID: 'jam_abc', name: 'jam_abc', lastRiffTime: 0 }
+    ])
+  })
+
+  // The solo jam is the account's own db; Endlesss's membership view doesn't list it.
+  it("listJams adds the account's solo jam, once, even when membership lists it", async () => {
+    await loggedInFetch()
+    const { listJams } = await import('./endlesssApi')
+    const membership = (rows: { id: string }[]): typeof fetch =>
+      vi.fn(async (url: string) =>
+        url.includes('_design/membership')
+          ? new Response(JSON.stringify({ total_rows: rows.length, rows }), { status: 200 })
+          : new Response(JSON.stringify({ displayName: 'Shown Name' }), { status: 200 })
+      ) as unknown as typeof fetch
+    expect(await listJams(membership([]))).toEqual([
+      { jamCID: 'elling', name: 'elling', lastRiffTime: 0 }
+    ])
+    expect(await listJams(membership([{ id: 'elling' }, { id: 'jam_abc' }]))).toEqual([
+      { jamCID: 'elling', name: 'Shown Name', lastRiffTime: 0 },
+      { jamCID: 'jam_abc', name: 'Shown Name', lastRiffTime: 0 }
+    ])
   })
 })
 
